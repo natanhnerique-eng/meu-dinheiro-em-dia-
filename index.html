@@ -223,6 +223,7 @@ function supaHeaders(extra){
   if(tok)h.Authorization="Bearer "+tok;
   return h;
 }
+const APP_VERSION="2026.12.17-3";
 const KEY="mded_v2_state", LEGACY="mded_entries_v1", LEGACY_THEME="mded_theme_v1", SESSION="mded_session";
 const $=s=>document.querySelector(s);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -635,7 +636,7 @@ function choiceHTML(){
     +optionCard("avaliacao","star","Avaliar o app","Estrelas e comentário para a gente melhorar",true)
     +optionCard("admin","shield","Área do administrador","Controle local deste aparelho")
     +'</div>'+publicReviewsHTML()+installCardHTML()
-    +'<p class="choice-note">Totalmente gratuito · sem dados de cartão · sem informações pessoais · seus dados financeiros ficam só neste aparelho.</p></div>';
+    +'<p class="choice-note">Totalmente gratuito · sem dados de cartão · sem informações pessoais · seus dados financeiros ficam só neste aparelho.<br>Versão '+APP_VERSION+'</p></div>';
 }
 function areaScreenHTML(){
   return pageHead(areaName(),S.area==="negocio"?"Controle empresarial":"Controle pessoal")
@@ -1645,7 +1646,13 @@ function adminClearModal(){
 }
 /* ---------- ações ---------- */
 function bindModalActions(){
-  document.querySelectorAll("#modal-root [data-act]").forEach(el=>{el.onclick=ev=>{ev.stopPropagation();handleAction(el)}});
+  document.querySelectorAll("#modal-root [data-act]").forEach(el=>{el.onclick=ev=>{
+    ev.stopPropagation();
+    /* Toque DENTRO do modal (campo, botão Salvar…) borbulha até o fundo:
+       só fecha se o toque foi no fundo mesmo, fora da janela. Sem isso o
+       modal fechava ao tocar no campo e o cadastro nunca salvava. */
+    if(el.classList.contains("modal-bg")&&ev.target!==el)return;
+    handleAction(el)}});
 }
 function bindCommon(){
   document.querySelectorAll("#app [data-act]").forEach(el=>{el.onclick=()=>handleAction(el)});
@@ -1838,8 +1845,24 @@ document.addEventListener("click",e=>{
 restoreFromHash();
 save();
 render();
-if("serviceWorker" in navigator&&location.protocol.startsWith("http"))
-  window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
+if("serviceWorker" in navigator&&location.protocol.startsWith("http")){
+  /* Atualização automática: procura versão nova ao abrir e ao voltar pro
+     app; quando o service worker novo assume, recarrega uma vez. Os dados
+     (localStorage) não são tocados. */
+  const hadController=!!navigator.serviceWorker.controller;
+  let reloading=false;
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{
+    if(hadController&&!reloading){reloading=true;location.reload()}
+  });
+  window.addEventListener("load",()=>{
+    navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
+      reg.update().catch(()=>{});
+      document.addEventListener("visibilitychange",()=>{
+        if(document.visibilityState==="visible")reg.update().catch(()=>{});
+      });
+    }).catch(()=>{});
+  });
+}
 </script>
 </body>
 </html>
