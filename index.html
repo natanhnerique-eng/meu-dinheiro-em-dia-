@@ -199,9 +199,17 @@ input:focus,select:focus,textarea:focus{box-shadow:0 0 0 3px rgba(46,224,111,.20
    Project URL e a anon/public key (Settings > API). A anon key é pública
    por design; a proteção fica nas políticas RLS do banco.
    NUNCA coloque aqui a service_role key. */
-const SUPABASE_URL = "";       // ex.: "https://SEU-PROJETO.supabase.co"
-const SUPABASE_ANON_KEY = "";  // anon/public key do projeto
+const SUPABASE_URL = "https://aulmroowzaognulcphno.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_8H_V-qUoP0Rw2aa9pA1dYg_O0lfO2Jp";  // publishable key (pública por design)
 const SUPABASE_CONFIGURED = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
+/* Publishable key vai só no header apikey. Authorization Bearer só com o
+   token do usuário adm logado (a publishable key não é um JWT). */
+function supaHeaders(extra){
+  const h={apikey:SUPABASE_ANON_KEY,...(extra||{})};
+  const tok=sessionStorage.getItem("mded_supabase_token");
+  if(tok)h.Authorization="Bearer "+tok;
+  return h;
+}
 const KEY="mded_v2_state", LEGACY="mded_entries_v1", LEGACY_THEME="mded_theme_v1", SESSION="mded_session";
 const $=s=>document.querySelector(s);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -283,12 +291,10 @@ async function sendReviewRemote(r){
   try{
     const res=await fetch(SUPABASE_URL.replace(/\/$/,"")+"/rest/v1/avaliacoes",{
       method:"POST",
-      headers:{apikey:SUPABASE_ANON_KEY,Authorization:"Bearer "+SUPABASE_ANON_KEY,
-        "Content-Type":"application/json",Prefer:"return=representation"},
+      headers:{apikey:SUPABASE_ANON_KEY,
+        "Content-Type":"application/json",Prefer:"return=minimal"},
       body:JSON.stringify({estrelas:r.stars,comentario:r.comment})});
-    if(res.ok){const rows=await res.json().catch(()=>[]);
-      if(rows&&rows[0]&&rows[0].id)r.remoteId=rows[0].id;
-      r.sent=true;save();render();}
+    if(res.ok){r.sent=true;save();render();}
   }catch(e){/* offline: fica salva neste aparelho */}
 }
 let remoteReviews=null,remoteReviewsError="";
@@ -296,7 +302,7 @@ async function loadRemoteReviews(){
   if(!SUPABASE_CONFIGURED||!adminUnlocked())return;
   try{
     const res=await fetch(SUPABASE_URL.replace(/\/$/,"")+"/rest/v1/avaliacoes?select=id,estrelas,comentario,criado_em&order=criado_em.desc&limit=200",
-      {headers:{apikey:SUPABASE_ANON_KEY,Authorization:"Bearer "+(sessionStorage.getItem("mded_supabase_token")||SUPABASE_ANON_KEY)}});
+      {headers:supaHeaders()});
     if(!res.ok)throw new Error("HTTP "+res.status);
     const rows=await res.json();
     remoteReviews=rows.map(x=>({id:String(x.id),remoteId:x.id,stars:x.estrelas,comment:x.comentario||"",
@@ -316,8 +322,7 @@ async function supabaseAdminLogin(email,password){
 }
 async function deleteRemoteReview(remoteId){
   const res=await fetch(SUPABASE_URL.replace(/\/$/,"")+"/rest/v1/avaliacoes?id=eq."+encodeURIComponent(remoteId),
-    {method:"DELETE",headers:{apikey:SUPABASE_ANON_KEY,
-      Authorization:"Bearer "+(sessionStorage.getItem("mded_supabase_token")||SUPABASE_ANON_KEY)}});
+    {method:"DELETE",headers:supaHeaders()});
   if(!res.ok)throw new Error("HTTP "+res.status);
 }
 function reviewText(r){

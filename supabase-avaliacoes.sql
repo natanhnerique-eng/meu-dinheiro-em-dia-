@@ -49,4 +49,10 @@ create policy "avaliacoes_delete_adm"
   to authenticated
   using (true);
 
+-- Permissões de tabela (projetos novos do Supabase não expõem a tabela
+-- automaticamente; sem estes GRANTs a API responde 401 permission denied).
+-- A RLS acima continua valendo por cima destas permissões.
+grant insert on public.avaliacoes to anon;
+grant select, delete on public.avaliacoes to authenticated;
+
 -- Sem policy de UPDATE: avaliação enviada não pode ser alterada por ninguém.

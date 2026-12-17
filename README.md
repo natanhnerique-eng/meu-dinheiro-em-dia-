@@ -184,7 +184,7 @@ há internet) e ícones (`icon.svg`, `icon-192.png`, `icon-512.png`).
 - Depois de instalado, abre em tela cheia, com ícone próprio, e funciona
   offline com os dados salvos no aparelho. Continua totalmente gratuito.
 
-## Avaliações centralizadas com Supabase (grátis) — falta 1 passo do criador
+## Avaliações centralizadas com Supabase (grátis) — ligado ao projeto do criador
 
 Para o criador **receber as avaliações de todos os aparelhos** na área adm
 (sem WhatsApp e sem custo), o caminho preparado é o **Supabase** (plano
@@ -232,7 +232,7 @@ Estes itens fazem parte do plano, mas **não estão prontos** nesta versão:
       (depende do item acima).
 - [ ] Adm de verdade no servidor (controlar usuários, liberar/bloquear) —
       hoje o adm é local. **Avaliações centralizadas já estão preparadas**
-      via Supabase gratuito; falta só o criador criar a conta e preencher
+      via Supabase gratuito, já ligado ao projeto do criador (URL + publishable key no app); falta só o criador rodar os GRANTs do SQL e criar o usuário adm no Auth
       as constantes (ver seção acima). Assinaturas/monetização **não** fazem
       parte do plano: o app é totalmente gratuito.
 - [ ] Notificações push de vencimento (hoje os alertas aparecem ao abrir o app).
