@@ -23,11 +23,21 @@ no computador, direto pelo navegador.
 
 ### Acesso e navegação
 - Tela de boas-vindas + login local (nome/e-mail + PIN de 4 a 6 números).
-- Tela inicial com duas áreas: **Minhas Finanças** (pessoal) e **Meu Negócio**
-  (empresarial); troca de área pelo menu superior.
-- **Lembra a última área acessada** após sair/entrar ou atualizar a página.
-- Navegação inferior: Início, Lançamentos, **Adicionar** (botão central),
-  Contas e Dívidas.
+- Tela inicial de escolha com duas áreas: **Minhas Finanças** (pessoal) e
+  **Meu Negócio** (empresarial). **Nenhum valor aparece nessa tela nem nos
+  cards de opção** — saldo e totais só aparecem dentro da área/página aberta.
+- Cada área abre como **tela própria em tela cheia por cima** da inicial
+  (como página de produto), com cabeçalho e botão voltar; dentro dela, cada
+  opção (Lançamentos, Contas, Cartões, Boletos, Dívidas, Evolução,
+  Relatórios, Clientes, Fornecedores) abre **sua própria página por cima**,
+  com transição suave. O botão voltar do navegador/celular fecha a página
+  aberta (rotas por hash, ex.: `#/negocio/boletos`).
+- **Lembra a última área acessada** (selo na tela de escolha) após
+  sair/entrar ou atualizar a página.
+- Navegação inferior dentro da área aberta: Início, Lançamentos,
+  **Adicionar** (botão central), Contas e Dívidas.
+- Acessibilidade/toque: alvos de toque maiores, foco visível, ícones SVG,
+  respeito a "reduzir movimento", tecla Esc fecha janelas, mostrar/ocultar PIN.
 - Visual profissional azul-marinho/preto/verde, **modo escuro** (e claro),
   responsivo para celular e computador.
 
