@@ -127,14 +127,16 @@ tela inicial do celular.
   sem e-mail, sem nenhuma informação pessoal** (a tela pede para não colocar
   dados pessoais no comentário). Um convite discreto aparece depois de
   algum uso (dá para dispensar).
-- Hoje, sem servidor configurado, a avaliação **fica salva só no aparelho
-  de quem avaliou** e aparece na área do administrador **daquele aparelho**,
-  com a média de estrelas e botão **Copiar avaliação**.
-- **Pronto para centralizar (Supabase gratuito):** o app já sabe enviar a
-  avaliação anônima (só estrelas + comentário) para a tabela `avaliacoes`
-  e o adm já sabe ler/apagar online — falta só o criador criar a conta
-  gratuita e preencher `SUPABASE_URL`/`SUPABASE_ANON_KEY` no topo do
-  `index.html` (passo a passo abaixo). Com as constantes vazias, nada muda.
+- **Comentários públicos na tela inicial:** a tela inicial mostra a seção
+  **Avaliações de quem usa** com média de estrelas, total de avaliações e
+  os comentários mais recentes (só estrelas + comentário + data, anônimos).
+  Se o Supabase estiver pausado/indisponível, a seção some sem quebrar o
+  app. Só o administrador apaga comentários.
+- A avaliação também fica salva no aparelho de quem avaliou e aparece na
+  área do administrador **daquele aparelho**, com botão **Copiar avaliação**.
+- **Centralizado no Supabase gratuito do criador:** avaliar envia a
+  avaliação anônima (só estrelas + comentário) para a tabela `avaliacoes`;
+  qualquer pessoa lê os comentários na tela inicial e só o adm apaga.
 
 ### Área do administrador (modo adm local)
 - Acesso discreto na tela inicial (**Área do administrador**), **restrito ao
@@ -197,8 +199,9 @@ estiverem vazias. Passo a passo:
 2. No painel: **SQL Editor → New query**, colar o arquivo
    `supabase-avaliacoes.sql` deste repositório e clicar em **Run**.
    Ele cria a tabela `avaliacoes` (só `estrelas`, `comentario`, `criado_em`
-   — **sem nome, e-mail ou IP**) com RLS: qualquer pessoa pode **enviar**,
-   só o administrador autenticado pode **ler e apagar**.
+   — **sem nome, e-mail ou IP**) com RLS: qualquer pessoa pode **enviar e
+   ler** (comentários públicos na tela inicial), só o administrador
+   autenticado pode **apagar**.
 3. Em **Authentication → Users**, criar o usuário administrador
    (e-mail + senha do criador). É esse login que a área adm usa para
    ler/apagar avaliações online.
@@ -206,8 +209,9 @@ estiverem vazias. Passo a passo:
    e preencher `SUPABASE_URL` e `SUPABASE_ANON_KEY` no topo do script em
    `index.html`. **Nunca** colocar a `service_role` key no app.
 5. Republicar (GitHub + Vercel). A partir daí, avaliar envia a avaliação
-   anônima ao Supabase e ela aparece na **Área do administrador →
-   Avaliações online**, onde só o criador lê e apaga.
+   anônima ao Supabase, ela aparece **publicamente na tela inicial** do app
+   e na **Área do administrador → Avaliações online**, onde só o criador
+   apaga.
 
 Os dados financeiros dos usuários **continuam só no aparelho de cada um** —
 o Supabase recebe apenas estrelas + comentário da avaliação.

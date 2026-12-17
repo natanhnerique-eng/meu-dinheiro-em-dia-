@@ -16,8 +16,11 @@
 --
 -- Como fica a segurança (RLS):
 --   - Qualquer pessoa pode ENVIAR uma avaliação (insert), com limites de
---     tamanho/valores. Ninguém pode ler as avaliações dos outros.
---   - Só usuário autenticado (o administrador) pode LER e APAGAR.
+--     tamanho/valores.
+--   - Qualquer pessoa pode LER as avaliações (select público): os
+--     comentários aparecem na tela inicial do app, anônimos (só estrelas,
+--     comentário e data).
+--   - Só usuário autenticado (o administrador) pode APAGAR.
 
 create table if not exists public.avaliacoes (
   id uuid primary key default gen_random_uuid(),
@@ -35,11 +38,18 @@ create policy "avaliacoes_insert_publico"
   to anon, authenticated
   with check (estrelas between 1 and 5 and char_length(comentario) <= 1000);
 
--- Ler avaliações: só o administrador autenticado.
+-- Ler avaliações: público (comentários na tela inicial do app) e também
+-- o administrador autenticado.
 drop policy if exists "avaliacoes_select_adm" on public.avaliacoes;
 create policy "avaliacoes_select_adm"
   on public.avaliacoes for select
   to authenticated
+  using (true);
+
+drop policy if exists "avaliacoes_select_publico" on public.avaliacoes;
+create policy "avaliacoes_select_publico"
+  on public.avaliacoes for select
+  to anon
   using (true);
 
 -- Apagar avaliação: só o administrador autenticado.
@@ -52,7 +62,7 @@ create policy "avaliacoes_delete_adm"
 -- Permissões de tabela (projetos novos do Supabase não expõem a tabela
 -- automaticamente; sem estes GRANTs a API responde 401 permission denied).
 -- A RLS acima continua valendo por cima destas permissões.
-grant insert on public.avaliacoes to anon;
+grant insert, select on public.avaliacoes to anon;
 grant select, delete on public.avaliacoes to authenticated;
 
 -- Sem policy de UPDATE: avaliação enviada não pode ser alterada por ninguém.

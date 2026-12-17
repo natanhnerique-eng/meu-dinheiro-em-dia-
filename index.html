@@ -136,6 +136,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .stars button:active{transform:scale(.94)}
 .star-show{color:#f5b301;font-size:17px;letter-spacing:2px;white-space:nowrap}
 .star-show .off{color:var(--line)}
+.public-reviews{margin-top:22px}
+.public-reviews .pr-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.public-reviews .pr-head h2{margin:0;font-size:19px;letter-spacing:-.3px}
+.public-reviews .pr-avg{font-size:26px;font-weight:800;letter-spacing:-.5px}
+.public-reviews .pr-item{padding:12px 0;border-bottom:1px solid var(--line)}
+.public-reviews .pr-item:last-child{border-bottom:0;padding-bottom:2px}
+.public-reviews .pr-meta{color:var(--muted);font-size:12px;margin-top:4px}
 
 /* --- visual banco digital (polimento) --- */
 :root{--radius:20px;--shadow:0 14px 34px rgba(7,24,46,.13)}
@@ -294,7 +301,7 @@ async function sendReviewRemote(r){
       headers:{apikey:SUPABASE_ANON_KEY,
         "Content-Type":"application/json",Prefer:"return=minimal"},
       body:JSON.stringify({estrelas:r.stars,comentario:r.comment})});
-    if(res.ok){r.sent=true;save();render();}
+    if(res.ok){r.sent=true;save();publicReviews=null;loadPublicReviews();render();}
   }catch(e){/* offline: fica salva neste aparelho */}
 }
 let remoteReviews=null,remoteReviewsError="";
@@ -310,6 +317,58 @@ async function loadRemoteReviews(){
     remoteReviewsError="";
   }catch(e){remoteReviews=[];remoteReviewsError="Não foi possível carregar as avaliações online agora."}
   render();
+}
+/* Avaliações públicas na tela inicial: só estrelas, comentário e data.
+   Sem nome nem dados pessoais. Se o Supabase estiver pausado/indisponível
+   (ou a leitura pública ainda não tiver sido liberada no banco), a seção
+   simplesmente não aparece e o app continua funcionando. */
+let publicReviews=null,publicReviewsTotal=0,publicReviewsAvg=0,publicReviewsLoading=false;
+async function loadPublicReviews(){
+  if(!SUPABASE_CONFIGURED||publicReviewsLoading||publicReviews!==null)return;
+  publicReviewsLoading=true;
+  try{
+    const base=SUPABASE_URL.replace(/\/$/,"")+"/rest/v1/avaliacoes";
+    const [listRes,starsRes]=await Promise.all([
+      fetch(base+"?select=estrelas,comentario,criado_em&order=criado_em.desc&limit=10",
+        {headers:{apikey:SUPABASE_ANON_KEY}}),
+      fetch(base+"?select=estrelas&limit=1000",
+        {headers:{apikey:SUPABASE_ANON_KEY,Prefer:"count=exact"}})
+    ]);
+    if(!listRes.ok||!starsRes.ok)throw new Error("HTTP "+listRes.status+"/"+starsRes.status);
+    const rows=await listRes.json();
+    const stars=await starsRes.json();
+    const range=starsRes.headers.get("content-range")||"";
+    const total=parseInt((range.split("/")[1]||"").trim(),10);
+    publicReviewsTotal=Number.isFinite(total)?total:stars.length;
+    publicReviewsAvg=stars.length?stars.reduce((a,x)=>a+(Number(x.estrelas)||0),0)/stars.length:0;
+    publicReviews=(Array.isArray(rows)?rows:[]).map(x=>({
+      stars:Math.max(1,Math.min(5,parseInt(x.estrelas)||0)),
+      comment:String(x.comentario||""),
+      date:String(x.criado_em||"").slice(0,10)||todayISO()}));
+  }catch(e){publicReviews=false}
+  publicReviewsLoading=false;
+  render();
+}
+function publicReviewsHTML(){
+  if(!SUPABASE_CONFIGURED||publicReviews===false)return "";
+  if(publicReviews===null)return ""; /* carregando: não mostra nada ainda */
+  let h='<div class="public-reviews"><div class="pr-head"><h2>⭐ Avaliações de quem usa</h2>';
+  if(publicReviewsTotal>0){
+    h+='<span class="pr-avg">'+publicReviewsAvg.toFixed(1).replace(".",",")+'</span>'+starsShow(Math.round(publicReviewsAvg))
+      +'<span class="badge">'+publicReviewsTotal+(publicReviewsTotal===1?" avaliação":" avaliações")+'</span>';
+  }
+  h+='</div><div class="card">';
+  if(!publicReviews.length){
+    h+='<div class="sub">Ainda não há avaliações por aqui. Seja a primeira pessoa a avaliar — leva menos de um minuto e ajuda a melhorar o app. 💚</div>';
+  }else{
+    h+=publicReviews.map(r=>'<div class="pr-item"><div>'+starsShow(r.stars)+'</div>'
+      +(r.comment?'<div style="margin-top:3px">'+esc(r.comment)+'</div>':"")
+      +'<div class="pr-meta">'+fmtDate(r.date)+'</div></div>').join("");
+  }
+  h+='<div class="row" style="margin-top:14px"><button class="btn small" data-act="open-page" data-v="avaliacao">Avaliar o app</button></div>'
+    +'<div class="sub" style="margin-top:10px">Comentários anônimos: sem nome e sem dados pessoais. Não coloque telefone, documento ou endereço no comentário.</div>'
+    +'</div></div>';
+  return h;
 }
 async function supabaseAdminLogin(email,password){
   const res=await fetch(SUPABASE_URL.replace(/\/$/,"")+"/auth/v1/token?grant_type=password",{
@@ -469,6 +528,7 @@ function optionCard(page,icon,title,desc,green){
 function render(){
   document.documentElement.dataset.theme=S.theme;
   if(!loggedIn()){$("#app").innerHTML=loginHTML();bindLogin();return}
+  loadPublicReviews();
   const scrolls=[...document.querySelectorAll(".screen")].map(el=>el.scrollTop);
   document.body.style.overflow=stack.length>1?"hidden":"";
   let h=choiceHTML();
@@ -517,7 +577,7 @@ function choiceHTML(){
     +'<div class="option-list" style="margin-top:18px">'
     +optionCard("avaliacao","star","Avaliar o app","Estrelas e comentário para a gente melhorar",true)
     +optionCard("admin","shield","Área do administrador","Controle local deste aparelho")
-    +'</div>'+installCardHTML()
+    +'</div>'+publicReviewsHTML()+installCardHTML()
     +'<p class="choice-note">Totalmente gratuito · sem dados de cartão · sem informações pessoais · seus dados financeiros ficam só neste aparelho.</p></div>';
 }
 function areaScreenHTML(){
@@ -1209,7 +1269,7 @@ function reviewHTML(){
     +'<b>sem nome, sem e-mail e sem nenhuma informação pessoal</b>. Por favor, <b>não coloque dados pessoais no comentário</b> '
     +'(telefone, documento, endereço…). '
     +(SUPABASE_CONFIGURED
-      ?'Ao salvar, ela é enviada ao criador do app para ele melhorar o Meu Dinheiro em Dia. Nenhum dado financeiro seu é enviado — eles ficam só neste aparelho.'
+      ?'Ao salvar, ela aparece <b>publicamente na tela inicial do app</b> (só estrelas, comentário e data) e ajuda o criador a melhorar o Meu Dinheiro em Dia. Nenhum dado financeiro seu é enviado — eles ficam só neste aparelho.'
       :'Por enquanto ela <b>fica salva só neste aparelho</b> e aparece na área do administrador deste celular/computador. '
        +'Se quiser compartilhar por conta própria, use o botão <b>Copiar avaliação</b> depois de salvar.')
     +'</div>';
@@ -1479,7 +1539,7 @@ function handleAction(el){
     const remote=(remoteReviews||[]).find(r=>r.id===id);
     if(remote&&SUPABASE_CONFIGURED){
       if(confirm("Excluir esta avaliação online para todos?"))
-        deleteRemoteReview(remote.remoteId).then(()=>{remoteReviews=remoteReviews.filter(r=>r.id!==id);render();toast("Avaliação online excluída.")})
+        deleteRemoteReview(remote.remoteId).then(()=>{remoteReviews=remoteReviews.filter(r=>r.id!==id);publicReviews=null;loadPublicReviews();render();toast("Avaliação online excluída.")})
           .catch(()=>toast("Não foi possível excluir online. Confira a conexão e as políticas do Supabase."));
     }else if(confirm("Excluir esta avaliação deste aparelho?")){
       S.reviews=S.reviews.filter(r=>r.id!==id);if(lastReviewId===id)lastReviewId=null;save();render();toast("Avaliação excluída.")}
