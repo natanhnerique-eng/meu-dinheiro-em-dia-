@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#07182e">
+<meta name="description" content="Meu Dinheiro em Dia — organize finanças pessoais e do seu negócio. Totalmente gratuito, sem dados de cartão e sem informações pessoais.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dinheiro em Dia">
 <title>Meu Dinheiro em Dia</title>
 <style>
 :root{--bg:#eef2f6;--surface:#fff;--surface2:#f6f8fb;--text:#10233b;--muted:#66758a;--navy:#07182e;--navy2:#0d2b4d;--green:#12a150;--green2:#0b7a3c;--red:#d64545;--amber:#d9930d;--line:#dde5ee;--shadow:0 10px 30px rgba(7,24,46,.10);--radius:18px}
@@ -136,10 +144,22 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <div id="toast-root"></div>
 <script>
 "use strict";
-/* Meu Dinheiro em Dia — app local, arquivo único.
-   Segurança: nunca pede número de cartão, CVV, senha bancária ou acesso ao banco.
-   Não guarda dinheiro, não recebe depósitos e não faz pagamentos.
-   Os dados ficam só neste aparelho (localStorage). */
+/* Meu Dinheiro em Dia — app local, totalmente gratuito.
+   Regras do criador: nunca pede dados de cartão de ninguém (número, CVV ou senha),
+   nunca pede informações pessoais, não guarda dinheiro, não recebe depósitos
+   e não faz pagamentos. Os dados financeiros ficam só neste aparelho (localStorage).
+   A única exceção futura, se configurada abaixo, é a avaliação anônima
+   (estrelas + comentário, sem nome/e-mail) enviada ao Supabase do criador. */
+/* ===== Avaliações centralizadas (Supabase) — PREENCHER DEPOIS =====
+   Deixe vazio para manter tudo local (comportamento atual).
+   Quando o criador criar a conta gratuita no Supabase e rodar o arquivo
+   supabase-avaliacoes.sql, preencha as duas constantes abaixo com a
+   Project URL e a anon/public key (Settings > API). A anon key é pública
+   por design; a proteção fica nas políticas RLS do banco.
+   NUNCA coloque aqui a service_role key. */
+const SUPABASE_URL = "";       // ex.: "https://SEU-PROJETO.supabase.co"
+const SUPABASE_ANON_KEY = "";  // anon/public key do projeto
+const SUPABASE_CONFIGURED = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 const KEY="mded_v2_state", LEGACY="mded_entries_v1", LEGACY_THEME="mded_theme_v1", SESSION="mded_session";
 const $=s=>document.querySelector(s);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -184,6 +204,14 @@ function load(){
 function save(){localStorage.setItem(KEY,JSON.stringify(S));localStorage.setItem(LEGACY_THEME,S.theme)}
 function ensureExtras(st){
   if(!Array.isArray(st.reviews))st.reviews=[];
+  /* Sem informações pessoais: remove nome/e-mail antigos das avaliações e do acesso local. */
+  st.reviews=st.reviews.map(r=>({id:r.id||uid(),stars:Math.max(1,Math.min(5,parseInt(r.stars)||0)),
+    comment:String(r.comment||""),date:r.date||todayISO(),createdAt:r.createdAt||"",
+    remoteId:r.remoteId||null,sent:!!r.sent}));
+  if(st.user&&typeof st.user==="object"){
+    st.user={nickname:String(st.user.nickname||st.user.name||"").slice(0,30),pinHash:String(st.user.pinHash||"")};
+    if(!st.user.pinHash)st.user=null;
+  }
   if(!st.admin||typeof st.admin!=="object")st.admin={};
   if(typeof st.admin.pinHash!=="string")st.admin.pinHash="";
   if(typeof st.admin.activated!=="boolean")st.admin.activated=!!st.admin.pinHash;
@@ -199,16 +227,60 @@ function ensureExtras(st){
 let reviewStars=0,lastReviewId=null;
 function reviewsAvg(){if(!S.reviews.length)return 0;
   return S.reviews.reduce((a,r)=>a+(Number(r.stars)||0),0)/S.reviews.length}
-function saveReview(stars,comment,name){
+function saveReview(stars,comment){
   stars=Math.max(1,Math.min(5,parseInt(stars)||0));
-  const r={id:uid(),stars,comment:String(comment||"").trim(),
-    name:String(name||"").trim(),date:todayISO(),createdAt:new Date().toISOString()};
-  S.reviews.unshift(r);lastReviewId=r.id;save();return r;
+  const r={id:uid(),stars,comment:String(comment||"").trim().slice(0,1000),
+    date:todayISO(),createdAt:new Date().toISOString(),remoteId:null,sent:false};
+  S.reviews.unshift(r);lastReviewId=r.id;save();
+  if(SUPABASE_CONFIGURED)sendReviewRemote(r);
+  return r;
+}
+/* Envia a avaliação anônima (só estrelas + comentário) ao Supabase do criador.
+   Sem nome, sem e-mail, sem dados pessoais e sem dados financeiros. */
+async function sendReviewRemote(r){
+  try{
+    const res=await fetch(SUPABASE_URL.replace(/\/$/,"")+"/rest/v1/avaliacoes",{
+      method:"POST",
+      headers:{apikey:SUPABASE_ANON_KEY,Authorization:"Bearer "+SUPABASE_ANON_KEY,
+        "Content-Type":"application/json",Prefer:"return=representation"},
+      body:JSON.stringify({estrelas:r.stars,comentario:r.comment})});
+    if(res.ok){const rows=await res.json().catch(()=>[]);
+      if(rows&&rows[0]&&rows[0].id)r.remoteId=rows[0].id;
+      r.sent=true;save();render();}
+  }catch(e){/* offline: fica salva neste aparelho */}
+}
+let remoteReviews=null,remoteReviewsError="";
+async function loadRemoteReviews(){
+  if(!SUPABASE_CONFIGURED||!adminUnlocked())return;
+  try{
+    const res=await fetch(SUPABASE_URL.replace(/\/$/,"")+"/rest/v1/avaliacoes?select=id,estrelas,comentario,criado_em&order=criado_em.desc&limit=200",
+      {headers:{apikey:SUPABASE_ANON_KEY,Authorization:"Bearer "+(sessionStorage.getItem("mded_supabase_token")||SUPABASE_ANON_KEY)}});
+    if(!res.ok)throw new Error("HTTP "+res.status);
+    const rows=await res.json();
+    remoteReviews=rows.map(x=>({id:String(x.id),remoteId:x.id,stars:x.estrelas,comment:x.comentario||"",
+      date:String(x.criado_em||"").slice(0,10)||todayISO(),sent:true}));
+    remoteReviewsError="";
+  }catch(e){remoteReviews=[];remoteReviewsError="Não foi possível carregar as avaliações online agora."}
+  render();
+}
+async function supabaseAdminLogin(email,password){
+  const res=await fetch(SUPABASE_URL.replace(/\/$/,"")+"/auth/v1/token?grant_type=password",{
+    method:"POST",headers:{apikey:SUPABASE_ANON_KEY,"Content-Type":"application/json"},
+    body:JSON.stringify({email,password})});
+  if(!res.ok)throw new Error("HTTP "+res.status);
+  const data=await res.json();
+  if(!data.access_token)throw new Error("sem token");
+  sessionStorage.setItem("mded_supabase_token",data.access_token);
+}
+async function deleteRemoteReview(remoteId){
+  const res=await fetch(SUPABASE_URL.replace(/\/$/,"")+"/rest/v1/avaliacoes?id=eq."+encodeURIComponent(remoteId),
+    {method:"DELETE",headers:{apikey:SUPABASE_ANON_KEY,
+      Authorization:"Bearer "+(sessionStorage.getItem("mded_supabase_token")||SUPABASE_ANON_KEY)}});
+  if(!res.ok)throw new Error("HTTP "+res.status);
 }
 function reviewText(r){
   return "Avaliação do app Meu Dinheiro em Dia\n"
     +"★".repeat(r.stars)+"☆".repeat(5-r.stars)+" ("+r.stars+"/5)"
-    +(r.name?"\nNome: "+r.name:"")
     +(r.comment?"\nComentário: "+r.comment:"")
     +"\nData: "+fmtDate(r.date);
 }
@@ -270,6 +342,21 @@ let showEvolution=true, evoYear=new Date().getFullYear();
 /* Pilha de telas: escolha da área -> área aberta -> página interna.
    Valores (saldo/totais) só aparecem dentro da área/página aberta. */
 let stack=[{name:"home"}];
+let deferredInstallPrompt=null;
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstallPrompt=e;render()});
+window.addEventListener("appinstalled",()=>{deferredInstallPrompt=null;render()});
+function isStandalone(){return window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone===true}
+function installCardHTML(){
+  if(isStandalone())return "";
+  if(deferredInstallPrompt)
+    return '<div class="notice" style="margin-top:14px">📲 <b>Instale o app</b> na tela inicial — abre igual aplicativo e funciona offline. Grátis, como tudo aqui.'
+      +'<div class="row" style="margin-top:10px"><button class="btn small" data-act="install-app">Instalar app</button></div></div>';
+  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+  return '<div class="notice" style="margin-top:14px">📲 <b>Quer o app na tela inicial?</b> '
+    +(ios?'No iPhone: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.'
+         :'No Android/Chrome: toque no menu <b>⋮</b> e em <b>Instalar app</b> (ou Adicionar à tela inicial).')
+    +' Grátis, como tudo aqui.</div>';
+}
 const PAGE_TITLES={lancamentos:"Lançamentos",contas:"Contas",cartoes:"Cartões e bancos",boletos:"Boletos",dividas:"Dívidas",evolucao:"Evolução financeira",relatorios:"Relatórios",clientes:"Clientes",fornecedores:"Fornecedores",adicionar:"Adicionar",mei:"MEI — DAS e declaração",avaliacao:"Avaliar o app",admin:"Área do administrador"};
 function cur(){return stack[stack.length-1]}
 function routeHash(){return stack.map(x=>x.name==="home"?"":x.name==="area"?S.area:x.page).filter(Boolean).join("/")}
@@ -372,7 +459,7 @@ function choiceHTML(){
     +'<div>'+ico(icon)+'</div><div class="t">'+title+'</div><div class="d">'+desc+'</div>'
     +'<div class="go">Abrir</div><span class="chev">'+ico("chev")+'</span></button>';
   return '<div class="wrap">'
-    +'<div class="top"><div class="brand"><div class="logo">R$</div><div>Meu Dinheiro em Dia<div class="sub">Olá, '+esc(S.user.name)+' · escolha uma área</div></div></div>'
+    +'<div class="top"><div class="brand"><div class="logo">R$</div><div>Meu Dinheiro em Dia<div class="sub">Olá, '+esc(S.user.nickname||'')+' · escolha uma área</div></div></div>'
     +'<div class="row"><button class="btn ghost small" data-act="theme" aria-label="Alternar tema">'+(S.theme==="dark"?"Claro":"Escuro")+'</button>'
     +'<button class="btn ghost small" data-act="logout">Sair</button></div></div>'
     +'<div class="grid">'
@@ -383,7 +470,8 @@ function choiceHTML(){
     +'<div class="option-list" style="margin-top:18px">'
     +optionCard("avaliacao","star","Avaliar o app","Estrelas e comentário para a gente melhorar",true)
     +optionCard("admin","shield","Área do administrador","Controle local deste aparelho")
-    +'</div></div>';
+    +'</div>'+installCardHTML()
+    +'<p class="choice-note">Totalmente gratuito · sem dados de cartão · sem informações pessoais · seus dados financeiros ficam só neste aparelho.</p></div>';
 }
 function areaScreenHTML(){
   return pageHead(areaName(),S.area==="negocio"?"Controle empresarial":"Controle pessoal")
@@ -430,11 +518,10 @@ function loginHTML(){
   +'<h1>'+(has?"Bem-vindo de volta":"Bem-vindo ao Meu Dinheiro em Dia")+'</h1>'
   +'<div class="sub">Organize suas finanças pessoais e do seu negócio em um só lugar.</div>'
   +'<form id="login-form">'
-  +(has?"":'<label>Seu nome</label><input id="li-name" required autocomplete="name" placeholder="Ex.: Natan">')
-  +'<label>E-mail</label><input id="li-email" type="email" required autocomplete="email" placeholder="voce@email.com" value="'+esc(has?S.user.email:"")+'">'
+  +(has?"":'<label>Apelido (opcional, só para aparecer na tela)</label><input id="li-nick" autocomplete="off" maxlength="30" placeholder="Ex.: Casa, Loja… pode deixar em branco">')
   +'<label>'+(has?"Seu PIN":"Crie um PIN de 4 a 6 números")+'</label><div class="row" style="flex-wrap:nowrap"><input id="li-pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" required placeholder="••••" autocomplete="current-password"><button type="button" class="btn ghost" id="li-pin-toggle" aria-label="Mostrar ou ocultar PIN">Mostrar</button></div>'
   +'<div style="height:16px"></div><button class="btn" style="width:100%">'+(has?"Entrar":"Criar acesso e entrar")+'</button></form>'
-  +'<div class="notice">🔒 Este é um <b>login local, só neste aparelho</b> — não é uma conta online. Seus dados ficam salvos no navegador deste celular/computador. O app <b>nunca pede</b> número de cartão, CVV, senha do banco nem acesso à sua conta bancária, e não guarda dinheiro nem faz pagamentos.</div>'
+  +'<div class="notice">🔒 <b>Totalmente gratuito.</b> Este é um <b>acesso local, só neste aparelho</b> — não é uma conta online e <b>não pede informações pessoais</b> (sem e-mail, sem documento, sem telefone): só um apelido opcional e um PIN. Seus dados ficam salvos no navegador deste celular/computador. O app <b>nunca pede dados de cartão</b> (número, CVV ou senha), nem senha do banco ou acesso à sua conta bancária, e não guarda dinheiro nem faz pagamentos.</div>'
   +(has?'<div class="notice">Esqueceu o PIN? <button data-act="reset-user" style="color:var(--red);font-weight:700">Apagar o acesso local</button> (os lançamentos continuam salvos neste aparelho).</div>':"")
   +'</div></div>';
 }
@@ -443,19 +530,19 @@ function bindLogin(){
   const f=$("#login-form");if(!f)return;
   const pt=$("#li-pin-toggle");if(pt)pt.onclick=()=>{const i=$("#li-pin");i.type=i.type==="password"?"text":"password";pt.textContent=i.type==="password"?"Mostrar":"Ocultar"};
   f.onsubmit=e=>{e.preventDefault();
-    const email=$("#li-email").value.trim().toLowerCase(),pin=$("#li-pin").value.trim();
+    const pin=$("#li-pin").value.trim();
     if(!/^\d{4,6}$/.test(pin)){toast("O PIN precisa ter de 4 a 6 números.");return}
     if(S.user){
-      if(email!==S.user.email||pinHash(pin)!==S.user.pinHash){toast("E-mail ou PIN incorreto.");return}
+      if(pinHash(pin)!==S.user.pinHash){toast("PIN incorreto.");return}
     }else{
-      const name=$("#li-name").value.trim();if(!name){toast("Informe seu nome.");return}
-      S.user={name,email,pinHash:pinHash(pin)};save();
+      const nick=($("#li-nick")?$("#li-nick").value:"").trim().slice(0,30);
+      S.user={nickname:nick,pinHash:pinHash(pin)};save();
     }
     sessionStorage.setItem(SESSION,"1");stack=[{name:"home"}];restoreFromHash();render();
     toast("Escolha Minhas Finanças ou Meu Negócio para abrir.");
   };
   const r=document.querySelector('[data-act="reset-user"]');
-  if(r)r.onclick=()=>{if(confirm("Apagar o acesso local (nome, e-mail e PIN)? Os lançamentos continuam neste aparelho.")){S.user=null;save();render()}};
+  if(r)r.onclick=()=>{if(confirm("Apagar o acesso local (apelido e PIN)? Os lançamentos continuam neste aparelho.")){S.user=null;save();render()}};
 }
 function areaHomeHTML(){
   const area=S.area,mk=monthKey(todayISO()),t=monthTotals(area,mk),pend=pending(area);
@@ -1061,7 +1148,7 @@ function categoryModal(){
 /* ---------- avaliação do app ---------- */
 function reviewItem(r,admin){
   return '<div class="item"><div class="main"><div class="desc">'+starsShow(r.stars)
-    +(r.name?' <span class="meta">'+esc(r.name)+'</span>':"")+'</div>'
++'</div>'
     +(r.comment?'<div style="margin-top:3px">'+esc(r.comment)+'</div>':"")
     +'<div class="meta">'+fmtDate(r.date)+'</div></div>'
     +'<button class="btn ghost small" data-act="review-copy" data-id="'+r.id+'">Copiar</button>'
@@ -1071,10 +1158,14 @@ function reviewItem(r,admin){
 function reviewHTML(){
   const last=S.reviews.find(r=>r.id===lastReviewId);
   let h='<div class="section"><h2>⭐ O que você achou do app?</h2></div>'
-    +'<div class="notice" style="margin:0 0 14px">Sua avaliação <b>fica salva só neste aparelho</b>, por enquanto — '
-    +'ela aparece na área do administrador deste celular/computador. Para o criador receber avaliações de outros '
-    +'aparelhos, o app ainda precisa de servidor/conta online (próximo passo). Se quiser compartilhar por conta '
-    +'própria, use o botão <b>Copiar avaliação</b> depois de salvar.</div>';
+    +'<div class="notice" style="margin:0 0 14px">Avaliação <b>anônima e gratuita</b>: só estrelas e comentário — '
+    +'<b>sem nome, sem e-mail e sem nenhuma informação pessoal</b>. Por favor, <b>não coloque dados pessoais no comentário</b> '
+    +'(telefone, documento, endereço…). '
+    +(SUPABASE_CONFIGURED
+      ?'Ao salvar, ela é enviada ao criador do app para ele melhorar o Meu Dinheiro em Dia. Nenhum dado financeiro seu é enviado — eles ficam só neste aparelho.'
+      :'Por enquanto ela <b>fica salva só neste aparelho</b> e aparece na área do administrador deste celular/computador. '
+       +'Se quiser compartilhar por conta própria, use o botão <b>Copiar avaliação</b> depois de salvar.')
+    +'</div>';
   if(last){
     h+='<div class="card" style="margin-bottom:14px"><h3>Obrigado pela avaliação! 💚</h3>'
       +'<div>'+starsShow(last.stars)+'</div>'
@@ -1089,9 +1180,8 @@ function reviewHTML(){
       +'<div class="stars" role="radiogroup" aria-label="Nota de 1 a 5 estrelas">'
       +[1,2,3,4,5].map(n=>'<button type="button" class="'+(n<=reviewStars?"on":"")+'" data-act="review-star" data-v="'+n+'" role="radio" aria-checked="'+(reviewStars===n)+'" aria-label="'+n+' estrela'+(n>1?"s":"")+'">★</button>').join("")
       +'</div><div class="sub" id="review-stars-label">'+(reviewStars?reviewStars+" de 5 estrelas":"Toque nas estrelas para dar a nota")+'</div>'
-      +field("Comentário (o que gostou, o que melhorar…)",'<textarea id="rv-comment" rows="4" placeholder="Escreva aqui…"></textarea>')
-      +field("Seu nome (opcional)",'<input id="rv-name" autocomplete="name" placeholder="Ex.: Maria" value="'+esc(S.user?S.user.name:"")+'">')
-      +'<div style="height:14px"></div><button class="btn" style="width:100%">Salvar avaliação neste aparelho</button></form>';
+      +field("Comentário (o que gostou, o que melhorar…) — sem dados pessoais",'<textarea id="rv-comment" rows="4" maxlength="1000" placeholder="Escreva aqui… (não coloque telefone, documento ou endereço)"></textarea>')
+      +'<div style="height:14px"></div><button class="btn" style="width:100%">'+(SUPABASE_CONFIGURED?"Enviar avaliação anônima":"Salvar avaliação neste aparelho")+'</button></form>';
   }
   if(S.reviews.length){
     h+='<div class="section"><h2>Avaliações salvas neste aparelho</h2><span class="badge">média '
@@ -1159,6 +1249,20 @@ function adminHTML(){
     +(S.reviews.length?'<span class="badge">média '+reviewsAvg().toFixed(1).replace(".",",")+' ★</span>':"")+'</div>'
     +(S.reviews.length?'<div class="list">'+S.reviews.map(r=>reviewItem(r,true)).join("")+'</div>'
       :'<div class="empty">Nenhuma avaliação salva neste aparelho ainda.<div style="margin-top:6px">Avaliações feitas em outros celulares ficam naqueles aparelhos — receber todas juntas exige servidor/conta online.</div></div>')
+    +(SUPABASE_CONFIGURED
+      ?'<div class="section"><h2>Avaliações online (de todos os aparelhos)</h2><span class="spacer"></span>'
+       +'<button class="btn ghost small" data-act="admin-load-remote">Atualizar</button></div>'
+       +(sessionStorage.getItem("mded_supabase_token")?""
+         :'<form id="supa-login" class="card" style="margin-bottom:12px"><h3>Entrar para ler/apagar avaliações online</h3>'
+          +'<div class="sub">Use o usuário administrador criado no Supabase. Isto é só para você, criador — usuários do app nunca fazem login nem informam dados pessoais.</div>'
+          +field("E-mail do administrador",'<input id="supa-email" type="email" autocomplete="username" required>')
+          +field("Senha do administrador",'<input id="supa-pass" type="password" autocomplete="current-password" required>')
+          +'<div style="height:12px"></div><button class="btn">Entrar no Supabase</button></form>')
+       +(remoteReviewsError?'<div class="notice">'+esc(remoteReviewsError)+'</div>':"")
+       +(remoteReviews===null?'<div class="empty">Toque em Atualizar para carregar as avaliações enviadas pelos usuários (anônimas: estrelas + comentário).</div>'
+         :remoteReviews.length?'<div class="list">'+remoteReviews.map(r=>reviewItem(r,true)).join("")+'</div>'
+         :'<div class="empty">Nenhuma avaliação online ainda.</div>')
+      :'')
     +'<div class="section"><h2>Backup e dados</h2></div><div class="card">'
     +'<div class="row"><button class="btn" data-act="export-data">Exportar backup</button>'
     +'<button class="btn ghost" data-act="backup">Importar backup</button></div>'
@@ -1178,7 +1282,7 @@ function adminClearModal(){
   +'dívidas, boletos, clientes, fornecedores e o acompanhamento do MEI. <b>Não dá pra desfazer.</b></div>'
   +'<div class="actions"><button class="btn ghost" data-act="export-data">Exportar backup antes</button></div>'
   +'<label class="check"><input type="checkbox" id="clr-reviews"> Apagar também as avaliações salvas</label>'
-  +'<label class="check"><input type="checkbox" id="clr-login"> Apagar também o login local (nome, e-mail e PIN de entrada)</label>'
+  +'<label class="check"><input type="checkbox" id="clr-login"> Apagar também o acesso local (apelido e PIN de entrada)</label>'
   +'<label class="check"><input type="checkbox" id="clr-admin"> Apagar também o PIN do administrador (para ativar de novo, vai precisar do código de ativação do criador)</label>'
   +'<div class="notice">Sem marcar nada acima, o login, o PIN do adm e as avaliações continuam salvos.</div>'
   +field('Para confirmar, digite LIMPAR','<input id="clr-confirm" autocomplete="off" autocapitalize="characters" placeholder="LIMPAR">')
@@ -1213,8 +1317,8 @@ function bindCommon(){
   const bl=$("#bf-late");if(bl)bl.onchange=()=>{boletoFilter.onlyLate=bl.checked;render()};
   const rf=$("#review-form");if(rf)rf.onsubmit=ev=>{ev.preventDefault();
     if(!reviewStars){toast("Toque nas estrelas para dar a nota.");return}
-    saveReview(reviewStars,$("#rv-comment").value,$("#rv-name").value);
-    reviewStars=0;render();toast("Avaliação salva neste aparelho. Obrigado!");};
+    saveReview(reviewStars,$("#rv-comment").value);
+    reviewStars=0;render();toast(SUPABASE_CONFIGURED?"Avaliação enviada. Obrigado!":"Avaliação salva neste aparelho. Obrigado!");};
   const aa=$("#admin-activate");if(aa)aa.onsubmit=ev=>{ev.preventDefault();
     const wait=adminActivationWaitSec();
     if(wait){toast("Aguarde "+wait+" segundo"+(wait===1?"":"s")+" para tentar de novo.");render();return}
@@ -1237,7 +1341,7 @@ function bindCommon(){
     toast("PIN do administrador criado.");};
   const au=$("#admin-unlock");if(au)au.onsubmit=ev=>{ev.preventDefault();
     if(!adminPinOk($("#adm-pin").value.trim())){toast("PIN do administrador incorreto.");return}
-    sessionStorage.setItem(ADMIN_SESSION,"1");render();toast("Bem-vindo ao modo adm local.");};
+    sessionStorage.setItem(ADMIN_SESSION,"1");render();toast("Bem-vindo ao modo adm local.");loadRemoteReviews();};
   const ac=$("#admin-change-pin");if(ac)ac.onsubmit=ev=>{ev.preventDefault();
     if(!adminPinOk($("#adm-pin-cur").value.trim())){toast("PIN atual incorreto.");return}
     const np=$("#adm-pin-new").value.trim();
@@ -1247,6 +1351,10 @@ function bindCommon(){
     toast(sm.checked?"Área MEI visível em Meu Negócio.":"Área MEI oculta.");};
   const fi=$("#adm-feedback-invite");if(fi)fi.onchange=()=>{S.feedbackDismissed=!fi.checked;save();render()};
   const th=$("#adm-theme");if(th)th.onchange=()=>{S.theme=th.value;save();render()};
+  const sl=$("#supa-login");if(sl)sl.onsubmit=ev=>{ev.preventDefault();
+    supabaseAdminLogin($("#supa-email").value.trim(),$("#supa-pass").value)
+      .then(()=>{toast("Conectado. Carregando avaliações online…");render();loadRemoteReviews()})
+      .catch(()=>toast("Não foi possível entrar no Supabase. Confira e-mail e senha do administrador."));};
 }
 function handleAction(el){
   const act=el.dataset.act,id=el.dataset.id;
@@ -1314,8 +1422,21 @@ function handleAction(el){
     }
   }
   else if(act==="admin-lock"){sessionStorage.removeItem(ADMIN_SESSION);render();toast("Modo adm bloqueado.")}
-  else if(act==="admin-del-review"){if(confirm("Excluir esta avaliação deste aparelho?")){
-    S.reviews=S.reviews.filter(r=>r.id!==id);if(lastReviewId===id)lastReviewId=null;save();render();toast("Avaliação excluída.")}}
+  else if(act==="install-app"){
+    if(deferredInstallPrompt){deferredInstallPrompt.prompt();
+      deferredInstallPrompt.userChoice.then(()=>{deferredInstallPrompt=null;render()}).catch(()=>{})}
+    else toast("Use o menu do navegador: Instalar app / Adicionar à tela inicial.");
+  }
+  else if(act==="admin-load-remote")loadRemoteReviews();
+  else if(act==="admin-del-review"){
+    const remote=(remoteReviews||[]).find(r=>r.id===id);
+    if(remote&&SUPABASE_CONFIGURED){
+      if(confirm("Excluir esta avaliação online para todos?"))
+        deleteRemoteReview(remote.remoteId).then(()=>{remoteReviews=remoteReviews.filter(r=>r.id!==id);render();toast("Avaliação online excluída.")})
+          .catch(()=>toast("Não foi possível excluir online. Confira a conexão e as políticas do Supabase."));
+    }else if(confirm("Excluir esta avaliação deste aparelho?")){
+      S.reviews=S.reviews.filter(r=>r.id!==id);if(lastReviewId===id)lastReviewId=null;save();render();toast("Avaliação excluída.")}
+  }
   else if(act==="admin-clear")adminClearModal();
   else if(act==="admin-clear-confirm"){
     const inp=$("#clr-confirm");
@@ -1340,6 +1461,8 @@ document.addEventListener("click",e=>{
 restoreFromHash();
 save();
 render();
+if("serviceWorker" in navigator&&location.protocol.startsWith("http"))
+  window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 </script>
 </body>
 </html>

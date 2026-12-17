@@ -1,8 +1,14 @@
 # Meu Dinheiro em Dia
 
-Sistema de organização financeira para **pessoa física e empresários**, em um único
-arquivo (`index.html`, HTML/CSS/JavaScript puro, sem build). Funciona no Android e
-no computador, direto pelo navegador.
+Sistema de organização financeira para **pessoa física e empresários**
+(HTML/CSS/JavaScript puro, sem build). Funciona no Android e no computador,
+direto pelo navegador — e pode ser **instalado como aplicativo (PWA)** na
+tela inicial do celular.
+
+> **Regras do criador:** o app é **totalmente gratuito**, **não pede dados
+> de cartão de ninguém** (número, CVV ou senha) e **não pede informações
+> pessoais** (sem e-mail, documento ou telefone dos usuários). Os dados
+> financeiros de cada pessoa ficam **só no aparelho dela**.
 
 > **Importante:** o Meu Dinheiro em Dia é uma ferramenta de **organização**.
 > Ele **não guarda dinheiro, não recebe depósitos e não realiza pagamentos
@@ -10,19 +16,24 @@ no computador, direto pelo navegador.
 
 ## Segurança
 
-- **Nunca** pede número de cartão, CVV, senha do banco ou acesso à conta bancária.
-  Cartões são cadastrados só pelo **nome do banco** (crédito/débito e limite).
-- O login é **local**: nome, e-mail e um PIN que ficam **só neste aparelho**
-  (não é uma conta online). Serve para não abrir direto nos seus números.
-- Todos os dados ficam no **localStorage do navegador** deste aparelho.
-  Nada é enviado para servidor nenhum nesta versão.
+- **Totalmente gratuito:** sem assinatura, sem cobrança, sem anúncios pagos.
+- **Nunca** pede dados de cartão de ninguém (número, CVV ou senha), senha do
+  banco ou acesso à conta bancária. Cartões são cadastrados só pelo **nome
+  do banco** (crédito/débito e limite).
+- **Nenhuma informação pessoal:** o acesso é **local**, só com um apelido
+  opcional (para aparecer na tela) e um PIN que ficam **só neste aparelho**
+  — sem e-mail, documento ou telefone, e sem conta online.
+- Todos os dados financeiros ficam no **localStorage do navegador** deste
+  aparelho e não são enviados a servidor nenhum. A única exceção futura,
+  se o criador configurar o Supabase (abaixo), é a **avaliação anônima**
+  (estrelas + comentário, sem nome/e-mail).
 - Use o **backup** (Adicionar → Backup) para exportar/importar seus dados em
   arquivo `.json`, principalmente antes de trocar de celular.
 
 ## O que está implementado
 
 ### Acesso e navegação
-- Tela de boas-vindas + login local (nome/e-mail + PIN de 4 a 6 números).
+- Tela de boas-vindas + acesso local (apelido opcional + PIN de 4 a 6 números, sem e-mail nem dados pessoais).
 - Tela inicial de escolha com duas áreas: **Minhas Finanças** (pessoal) e
   **Meu Negócio** (empresarial). **Nenhum valor aparece nessa tela nem nos
   cards de opção** — saldo e totais só aparecem dentro da área/página aberta.
@@ -112,14 +123,18 @@ no computador, direto pelo navegador.
 
 ### Avaliação do app (feedback)
 - Página **Avaliar o app** (tela inicial, opções da área e botão Adicionar),
-  com **1 a 5 estrelas** tocáveis, comentário livre e nome opcional; um
-  convite discreto aparece depois de algum uso (dá para dispensar).
-- A avaliação **fica salva só no aparelho de quem avaliou**, com data, e
-  aparece na área do administrador **daquele aparelho**, com a média de
-  estrelas. Há botão **Copiar avaliação** para a pessoa compartilhar o texto
-  por conta própria, se quiser. **Nada é enviado automaticamente** para
-  ninguém — receber avaliações de outros aparelhos exige servidor/conta
-  online (próximo passo).
+  com **1 a 5 estrelas** tocáveis e comentário livre — **anônima: sem nome,
+  sem e-mail, sem nenhuma informação pessoal** (a tela pede para não colocar
+  dados pessoais no comentário). Um convite discreto aparece depois de
+  algum uso (dá para dispensar).
+- Hoje, sem servidor configurado, a avaliação **fica salva só no aparelho
+  de quem avaliou** e aparece na área do administrador **daquele aparelho**,
+  com a média de estrelas e botão **Copiar avaliação**.
+- **Pronto para centralizar (Supabase gratuito):** o app já sabe enviar a
+  avaliação anônima (só estrelas + comentário) para a tabela `avaliacoes`
+  e o adm já sabe ler/apagar online — falta só o criador criar a conta
+  gratuita e preencher `SUPABASE_URL`/`SUPABASE_ANON_KEY` no topo do
+  `index.html` (passo a passo abaixo). Com as constantes vazias, nada muda.
 
 ### Área do administrador (modo adm local)
 - Acesso discreto na tela inicial (**Área do administrador**), **restrito ao
@@ -157,10 +172,52 @@ python3 -m http.server 8000
 
 Não precisa instalar nada.
 
+## Instalar como aplicativo (PWA)
+
+O app é um **PWA instalável**: `manifest.webmanifest`, `sw.js` (service
+worker com cache para abrir offline, sempre buscando a versão nova quando
+há internet) e ícones (`icon.svg`, `icon-192.png`, `icon-512.png`).
+
+- **Android/Chrome:** abra o link, toque no card **Instalar app** na tela
+  inicial (quando o navegador oferece) ou no menu **⋮ → Instalar app**.
+- **iPhone/Safari:** toque em **Compartilhar → Adicionar à Tela de Início**.
+- Depois de instalado, abre em tela cheia, com ícone próprio, e funciona
+  offline com os dados salvos no aparelho. Continua totalmente gratuito.
+
+## Avaliações centralizadas com Supabase (grátis) — falta 1 passo do criador
+
+Para o criador **receber as avaliações de todos os aparelhos** na área adm
+(sem WhatsApp e sem custo), o caminho preparado é o **Supabase** (plano
+gratuito). A integração já está no código, desligada enquanto as constantes
+estiverem vazias. Passo a passo:
+
+1. Criar conta gratuita em https://supabase.com e um projeto novo
+   (plano Free; atenção: projeto grátis pausa após ~1 semana sem uso e
+   precisa ser reativado no painel — nada se perde).
+2. No painel: **SQL Editor → New query**, colar o arquivo
+   `supabase-avaliacoes.sql` deste repositório e clicar em **Run**.
+   Ele cria a tabela `avaliacoes` (só `estrelas`, `comentario`, `criado_em`
+   — **sem nome, e-mail ou IP**) com RLS: qualquer pessoa pode **enviar**,
+   só o administrador autenticado pode **ler e apagar**.
+3. Em **Authentication → Users**, criar o usuário administrador
+   (e-mail + senha do criador). É esse login que a área adm usa para
+   ler/apagar avaliações online.
+4. Em **Settings → API**, copiar a **Project URL** e a **anon/public key**
+   e preencher `SUPABASE_URL` e `SUPABASE_ANON_KEY` no topo do script em
+   `index.html`. **Nunca** colocar a `service_role` key no app.
+5. Republicar (GitHub + Vercel). A partir daí, avaliar envia a avaliação
+   anônima ao Supabase e ela aparece na **Área do administrador →
+   Avaliações online**, onde só o criador lê e apaga.
+
+Os dados financeiros dos usuários **continuam só no aparelho de cada um** —
+o Supabase recebe apenas estrelas + comentário da avaliação.
+
 ## Como publicar depois (quando quiser)
 
 - **Vercel Hobby (grátis):** importe este repositório do GitHub na Vercel;
-  como é um site estático de arquivo único, não há comando de build.
+  é um site estático, sem comando de build. Publique **todos** os arquivos
+  (`index.html`, `manifest.webmanifest`, `sw.js`, `icon.svg`,
+  `icon-192.png`, `icon-512.png`) para o PWA funcionar.
 - **GitHub Pages:** Settings → Pages → publicar a partir da branch `main`.
 - **Aplicativo Android (futuro):** empacotar o site (ex.: PWA/TWA ou Capacitor)
   reaproveitando o mesmo código.
@@ -173,17 +230,22 @@ Estes itens fazem parte do plano, mas **não estão prontos** nesta versão:
       entre aparelhos — hoje o login e os dados são só locais.
 - [ ] Permitir que outras pessoas usem o sistema com seus próprios dados
       (depende do item acima).
-- [ ] Adm de verdade no servidor (controlar usuários, liberar/bloquear,
-      assinaturas) e **receber as avaliações/feedbacks de todos os
-      aparelhos** num painel só — hoje o adm e as avaliações são locais.
+- [ ] Adm de verdade no servidor (controlar usuários, liberar/bloquear) —
+      hoje o adm é local. **Avaliações centralizadas já estão preparadas**
+      via Supabase gratuito; falta só o criador criar a conta e preencher
+      as constantes (ver seção acima). Assinaturas/monetização **não** fazem
+      parte do plano: o app é totalmente gratuito.
 - [ ] Notificações push de vencimento (hoje os alertas aparecem ao abrir o app).
 - [ ] Leitura automática de valor/vencimento a partir do código de barras
       (hoje o escaneamento lê o código; valor e vencimento você confirma).
 - [ ] Relatórios avançados/exportação (PDF/planilha) e fluxo de caixa projetado.
 - [ ] Transformar em aplicativo Android publicado na loja.
-- [ ] Estudar monetização/assinaturas (só faz sentido com conta online).
+- ~~Monetização/assinaturas~~ — fora do plano: o app é **totalmente gratuito**.
 
 ## Tecnologia
 
-HTML, CSS e JavaScript puros em um arquivo só. Sem dependências, sem build.
-Dados em `localStorage` (chave `mded_v2_state`).
+HTML, CSS e JavaScript puros, sem dependências e sem build: `index.html`
+(app), `manifest.webmanifest` + `sw.js` + ícones (PWA instalável/offline) e
+`supabase-avaliacoes.sql` (avaliações anônimas centralizadas, quando o
+criador configurar). Dados financeiros em `localStorage`
+(chave `mded_v2_state`), só no aparelho de cada pessoa.
