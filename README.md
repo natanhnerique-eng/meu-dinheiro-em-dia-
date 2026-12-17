@@ -45,6 +45,9 @@ no computador, direto pelo navegador.
 - Receitas e despesas com **saldo atualizado automaticamente**.
 - **Categorias personalizadas** (água, luz, internet, alimentação… — crie as suas).
 - Data completa (dia/mês/ano) e **histórico de movimentações** com busca e filtros.
+- **Excluir tudo** em Lançamentos (nas duas áreas): apaga só os lançamentos
+  da área aberta, com confirmação digitando EXCLUIR e opção de exportar
+  backup antes; cartões, dívidas, boletos, MEI e cadastros ficam intactos.
 - **Evolução financeira por mês e ano**, com filtro por ano, botão
   "Ver evolução", gráfico de barras e tabela mês a mês.
 - **Contas recorrentes** (gera 12 meses) e **despesas parceladas**

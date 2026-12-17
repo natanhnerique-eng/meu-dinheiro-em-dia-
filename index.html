@@ -24,6 +24,8 @@ button{cursor:pointer;border:0;background:none}
 .btn.navy{background:var(--navy2)}
 .btn.ghost{background:var(--surface);color:var(--text);border:1px solid var(--line)}
 .btn.danger{background:transparent;color:var(--red);border:1px solid var(--line)}
+.btn.danger-solid{background:var(--red);color:#fff;border:1px solid var(--red)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
 .btn.small{padding:7px 11px;border-radius:10px;font-size:13px}
 .hero{background:linear-gradient(150deg,var(--navy2),#000 85%);color:#fff;border-radius:24px;padding:26px;box-shadow:var(--shadow);margin-bottom:16px;position:relative;overflow:hidden}
 .hero:after{content:"";position:absolute;right:-70px;top:-70px;width:230px;height:230px;border-radius:50%;background:rgba(46,224,111,.16)}
@@ -456,7 +458,23 @@ function entriesHTML(){
     +'<input id="ef-month" type="month" value="'+esc(entryFilter.month)+'">'
     +'<select id="ef-status"><option value="todos">Pagos e pendentes</option><option value="pago"'+(entryFilter.status==="pago"?" selected":"")+'>Só pagos</option><option value="pendente"'+(entryFilter.status==="pendente"?" selected":"")+'>Só pendentes</option></select></div>'
     +'<div class="grid">'+statCard("Entradas do mês",fmt(t.rec),"pos")+statCard("Saídas do mês",fmt(t.des),"neg")+statCard("Resultado",fmt(t.rec-t.des),t.rec-t.des>=0?"pos":"neg")+'</div>'
-    +(l.length?'<div class="list">'+l.map(entryItem).join("")+'</div>':'<div class="empty">Nenhum lançamento encontrado neste filtro.<div style="height:12px"></div><button class="btn small" data-act="new-entry" data-type="despesa">Adicionar lançamento</button></div>');
+    +(l.length?'<div class="list">'+l.map(entryItem).join("")+'</div>':'<div class="empty">Nenhum lançamento encontrado neste filtro.<div style="height:12px"></div><button class="btn small" data-act="new-entry" data-type="despesa">Adicionar lançamento</button></div>')
+    +(entries(area).length?'<div class="notice" style="margin-top:18px">Quer começar do zero nesta área? <button class="btn danger small" data-act="del-all-entries" style="margin-left:8px">Excluir tudo</button><div style="margin-top:6px">Apaga só os lançamentos de '+(area==="negocio"?"Meu Negócio":"Minhas Finanças")+'.</div></div>':"");
+}
+function deleteAllEntriesModal(){
+  const area=S.area,label=area==="negocio"?"Meu Negócio":"Minhas Finanças",n=entries(area).length;
+  if(!n){toast("Não há lançamentos para excluir em "+label+".");return}
+  openModal('<h2>Excluir tudo de '+label+'?</h2>'
+  +'<div class="sub">Serão apagados <b>'+n+' lançamento'+(n===1?"":"s")+'</b> de <b>'+label+'</b>, incluindo parcelas e recorrentes futuros. <b>Não dá pra desfazer.</b></div>'
+  +'<div class="notice">Não apaga cartões, dívidas, boletos, MEI, clientes/fornecedores, login nem configurações — e não mexe na outra área.</div>'
+  +'<div class="actions"><button class="btn ghost" data-act="export-data">Exportar backup antes</button></div>'
+  +field('Para confirmar, digite EXCLUIR','<input id="del-all-confirm" autocomplete="off" autocapitalize="characters" placeholder="EXCLUIR">')
+  +'<div class="actions"><button class="btn ghost" data-act="close-modal">Cancelar</button>'
+  +'<button class="btn danger-solid" id="del-all-btn" data-act="del-all-entries-confirm" disabled>Excluir '+n+' lançamento'+(n===1?"":"s")+'</button></div>');
+  bindModalActions();
+  const inp=$("#del-all-confirm"),btn=$("#del-all-btn");
+  inp.oninput=()=>{btn.disabled=inp.value.trim().toUpperCase()!=="EXCLUIR"};
+  setTimeout(()=>inp.focus(),50);
 }
 /* ---------- contas: cartões, boletos, cadastros ---------- */
 function cardUsed(cardId){
@@ -932,6 +950,14 @@ function handleAction(el){
   else if(act==="edit-entry")entryForm(S.entries.find(e=>e.id===id));
   else if(act==="toggle-entry"){const e=S.entries.find(x=>x.id===id);if(e){e.status=e.status==="pago"?"pendente":"pago";save();render();toast(e.status==="pago"?"Marcado como pago.":"Reaberto como pendente.")}}
   else if(act==="del-entry"){if(confirm("Excluir este lançamento?")){S.entries=S.entries.filter(e=>e.id!==id);save();render();toast("Lançamento excluído.")}}
+  else if(act==="del-all-entries")deleteAllEntriesModal();
+  else if(act==="del-all-entries-confirm"){
+    const inp=$("#del-all-confirm");
+    if(!inp||inp.value.trim().toUpperCase()!=="EXCLUIR")return;
+    const area=S.area,label=area==="negocio"?"Meu Negócio":"Minhas Finanças",n=entries(area).length;
+    S.entries=S.entries.filter(e=>e.area!==area);save();closeModal();render();
+    toast(n+" lançamento"+(n===1?"":"s")+" de "+label+" excluído"+(n===1?"":"s")+".");
+  }
   else if(act==="new-card")cardForm();
   else if(act==="del-card"){if(confirm("Excluir este cartão e suas compras?")){S.cards=S.cards.filter(c=>c.id!==id);S.cardPurchases=S.cardPurchases.filter(p=>p.cardId!==id);save();render()}}
   else if(act==="new-purchase")purchaseForm(id);
