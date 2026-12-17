@@ -160,6 +160,7 @@ function load(){
   if(!st.mei||typeof st.mei!=="object")st.mei={};
   st.mei.dasValue=Number(st.mei.dasValue)||0;
   st.mei.limit=Number(st.mei.limit)||0;
+  st.mei.startDate=/^\d{4}-\d{2}-\d{2}$/.test(st.mei.startDate||"")?st.mei.startDate:"";
   if(!st.mei.das||typeof st.mei.das!=="object")st.mei.das={};
   if(!st.mei.declarations||typeof st.mei.declarations!=="object")st.mei.declarations={};
   if(!st.legacyImported){
@@ -568,9 +569,24 @@ function dasKey(y,m){return y+"-"+String(m).padStart(2,"0")}
 function dasRecord(y,m){return S.mei.das[dasKey(y,m)]||{status:"pendente"}}
 function dasStatus(y,m){const r=dasRecord(y,m);if(r.status==="pago")return"pago";
   return daysUntil(dasDueISO(y,m))<0?"atrasado":"pendente"}
+function meiConfigured(){
+  return !!(S.mei.startDate||S.mei.dasValue||S.mei.limit
+    ||Object.keys(S.mei.das).length||Object.keys(S.mei.declarations).length);
+}
+function meiStartKey(){ /* primeira competência mostrada (AAAA-MM) */
+  if(S.mei.startDate)return S.mei.startDate.slice(0,7);
+  const keys=Object.keys(S.mei.das).sort();
+  if(keys.length)return keys[0];
+  const decl=Object.keys(S.mei.declarations).sort();
+  if(decl.length)return decl[0]+"-01";
+  return new Date().getFullYear()+"-01";
+}
 function meiAlerts(){
   const out=[],now=new Date();
+  if(!meiConfigured())return out;
+  const startKey=meiStartKey();
   for(const y of[now.getFullYear()-1,now.getFullYear()])for(let m=1;m<=12;m++){
+    if(dasKey(y,m)<startKey)continue;
     if(dasStatus(y,m)==="pago")continue;
     const due=dasDueISO(y,m),d=daysUntil(due);
     if(d<0||[7,3,0].includes(d))out.push({title:"DAS-MEI de "+monthLabel(dasKey(y,m)),
@@ -578,7 +594,7 @@ function meiAlerts(){
       badge:d<0?"atrasado":"alerta "+d+"d",late:d<0,sort:due});
   }
   const base=now.getFullYear()-1,decl=S.mei.declarations[String(base)];
-  if(!decl||decl.status!=="entregue"){
+  if(base>=parseInt(startKey.slice(0,4))&&(!decl||decl.status!=="entregue")){
     const due=(base+1)+"-05-31",d=daysUntil(due);
     if(d<0||d<=30)out.push({title:"Declaração Anual do MEI (DASN-SIMEI) "+base,
       meta:"Prazo "+fmtDate(due)+(d<0?" · prazo vencido":" · faltam "+d+" dia(s)"),
@@ -586,15 +602,36 @@ function meiAlerts(){
   }
   return out.sort((a,b)=>a.sort.localeCompare(b.sort)).slice(0,6);
 }
+function meiLinksHTML(){
+  return '<div class="option-list">'
+  +'<a class="option-card" href="'+MEI_LINKS.pgmei+'" target="_blank" rel="noopener noreferrer" style="text-decoration:none"><span class="option-ico">'+ico("receipt")+'</span><span><span class="ot">Emitir o DAS (PGMEI — Receita Federal)</span><span class="od" style="display:block">Site oficial para gerar a guia mensal do MEI</span></span><span class="chev">'+ico("chev")+'</span></a>'
+  +'<a class="option-card" href="'+MEI_LINKS.portal+'" target="_blank" rel="noopener noreferrer" style="text-decoration:none"><span class="option-ico green">'+ico("report")+'</span><span><span class="ot">Declaração Anual do MEI (DASN-SIMEI)</span><span class="od" style="display:block">Portal do Empreendedor (gov.br) → Já sou MEI → Declaração Anual de Faturamento</span></span><span class="chev">'+ico("chev")+'</span></a>'
+  +'</div>';
+}
 function meiHTML(){
+  if(!meiConfigured()){
+    return '<div class="empty">Nada por aqui ainda.<div style="margin-top:8px">Informe a data em que você abriu o MEI (ou a partir de quando quer acompanhar) e os vencimentos do DAS aparecem <b>daquela data em diante</b> — nada de meses anteriores como atrasados.</div></div>'
+    +'<form id="mei-config" class="card" style="margin-top:14px">'
+    +field("Data de abertura / início do acompanhamento",'<input id="mei-start" type="date" required value="'+todayISO()+'">')
+    +field("Valor do seu DAS mensal (R$) — opcional",'<input id="mei-das-value" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Informe o valor da sua guia">')
+    +'<input type="hidden" id="mei-limit" value="">'
+    +'<div class="actions" style="display:flex;margin-top:14px"><button class="btn" style="flex:1">Começar a acompanhar</button></div></form>'
+    +'<div class="notice">O app <b>só acompanha</b> vencimentos e prazos. Emitir/pagar o DAS e enviar a declaração é feito por você nos sites oficiais — o app não paga nem declara por você, e nunca pede sua senha gov.br.</div>'
+    +meiLinksHTML();
+  }
+  const startKey=meiStartKey(),startYear=parseInt(startKey.slice(0,4));
+  if(meiYear<startYear)meiYear=startYear;
   const y=meiYear;
-  const years=new Set([new Date().getFullYear(),new Date().getFullYear()-1]);
-  Object.keys(S.mei.das).forEach(k=>years.add(parseInt(k.slice(0,4))));
+  const years=new Set([new Date().getFullYear()]);
+  for(let v=startYear;v<=new Date().getFullYear();v++)years.add(v);
+  Object.keys(S.mei.das).forEach(k=>{const v=parseInt(k.slice(0,4));if(v>=startYear)years.add(v)});
   const yearOpts=[...years].sort((a,b)=>b-a).map(v=>'<option value="'+v+'"'+(v===y?" selected":"")+'>'+v+'</option>').join("");
   const receitaAno=sum(entries("negocio").filter(e=>e.type==="receita"&&parseISO(e.date).getFullYear()===y));
   const limit=S.mei.limit,pct=limit?Math.min(100,receitaAno/limit*100):0;
-  let rows="",paidCount=0,openTotal=0;
+  let rows="",paidCount=0,openTotal=0,shownCount=0;
   for(let m=1;m<=12;m++){
+    if(dasKey(y,m)<startKey)continue;
+    shownCount++;
     const r=dasRecord(y,m),st=dasStatus(y,m),due=dasDueISO(y,m),d=daysUntil(due);
     const amount=Number(r.amount)||S.mei.dasValue;
     if(st==="pago")paidCount++;else openTotal+=amount;
@@ -608,7 +645,7 @@ function meiHTML(){
       +'<button class="btn ghost small" data-act="toggle-das" data-y="'+y+'" data-m="'+m+'">'+(st==="pago"?"Reabrir":"Marcar pago")+'</button>'
       +'<button class="btn ghost small" data-act="edit-das" data-y="'+y+'" data-m="'+m+'">Valor</button></div>';
   }
-  const declYears=Object.keys(S.mei.declarations).sort((a,b)=>b-a);
+  const declYears=Object.keys(S.mei.declarations).filter(v=>parseInt(v)>=startYear).sort((a,b)=>b-a);
   const declRows=declYears.length?declYears.map(base=>{
       const r=S.mei.declarations[base],due=(parseInt(base)+1)+"-05-31";
       const st=r.status==="entregue"?"entregue":(daysUntil(due)<0?"atrasado":"pendente");
@@ -619,12 +656,10 @@ function meiHTML(){
         +'<button class="btn danger small" data-act="del-declaration" data-y="'+esc(base)+'">Excluir</button></div>';
     }).join(""):'<div class="empty">Nenhuma declaração registrada ainda. Registre o ano-base para acompanhar o prazo de 31 de maio do ano seguinte.</div>';
   return '<div class="notice" style="margin:0 0 14px">O app <b>só acompanha</b> vencimentos e prazos. Emitir/pagar o DAS e enviar a declaração é feito por você nos <b>sites oficiais</b> abaixo — o app não paga nem declara por você, e nunca pede sua senha gov.br.</div>'
-  +'<div class="option-list">'
-  +'<a class="option-card" href="'+MEI_LINKS.pgmei+'" target="_blank" rel="noopener noreferrer" style="text-decoration:none"><span class="option-ico">'+ico("receipt")+'</span><span><span class="ot">Emitir o DAS (PGMEI — Receita Federal)</span><span class="od" style="display:block">Site oficial para gerar a guia mensal do MEI</span></span><span class="chev">'+ico("chev")+'</span></a>'
-  +'<a class="option-card" href="'+MEI_LINKS.portal+'" target="_blank" rel="noopener noreferrer" style="text-decoration:none"><span class="option-ico green">'+ico("report")+'</span><span><span class="ot">Declaração Anual do MEI (DASN-SIMEI)</span><span class="od" style="display:block">Portal do Empreendedor (gov.br) → Já sou MEI → Declaração Anual de Faturamento</span></span><span class="chev">'+ico("chev")+'</span></a>'
-  +'</div>'
+  +meiLinksHTML()
   +'<div class="section"><h2>Meus dados do MEI</h2></div>'
   +'<form id="mei-config" class="card">'
+  +field("Data de abertura / início do acompanhamento",'<input id="mei-start" type="date" required value="'+esc(S.mei.startDate||startKey+"-01")+'">')
   +field("Valor do seu DAS mensal (R$)",'<input id="mei-das-value" type="number" inputmode="decimal" step="0.01" min="0" value="'+(S.mei.dasValue||"")+'" placeholder="Informe o valor da sua guia">')
   +field("Limite de faturamento anual que você quer acompanhar (R$)",'<input id="mei-limit" type="number" inputmode="decimal" step="0.01" min="0" value="'+(S.mei.limit||"")+'" placeholder="Informe o limite do seu ano">')
   +'<div class="sub" style="margin-top:8px">Confira o valor e o limite vigentes no Portal do Empreendedor — eles podem mudar por lei/ano.</div>'
@@ -638,7 +673,7 @@ function meiHTML(){
   +'</div>'
   +'<div class="section"><h2>DAS mensal — competências de</h2><span class="spacer"></span>'
   +'<select id="mei-year" style="width:auto" aria-label="Ano do DAS">'+yearOpts+'</select></div>'
-  +'<div class="grid">'+statCard("DAS pagos no ano",paidCount+" de 12",paidCount===12?"pos":"")
+  +'<div class="grid">'+statCard("DAS pagos no ano",paidCount+" de "+shownCount,shownCount&&paidCount===shownCount?"pos":"")
   +statCard("DAS em aberto no ano",fmt(openTotal),openTotal?"warn":"pos")+'</div>'
   +'<div class="sub" style="margin-bottom:10px">Cada DAS vence no <b>dia 20 do mês seguinte</b> à competência; se cair em sábado ou domingo, prorroga para o próximo dia útil (feriados podem prorrogar também — confira na guia oficial).</div>'
   +'<div class="list">'+rows+'</div>'
@@ -660,7 +695,7 @@ function dasAmountForm(y,m){
 }
 function declarationForm(base){
   const r=(base&&S.mei.declarations[String(base)])||{status:"pendente",date:"",receipt:""};
-  const defBase=base||(new Date().getFullYear()-1);
+  const defBase=base||Math.max(parseInt(meiStartKey().slice(0,4)),new Date().getFullYear()-1);
   openModal('<h2>Declaração Anual do MEI (DASN-SIMEI)</h2><div class="sub">Registro de acompanhamento — o envio é no site oficial.</div><form id="decl-form">'
   +field("Ano-base (ano do faturamento)",'<input id="decl-base" type="number" min="2009" max="2100" required value="'+defBase+'">')
   +field("Situação",'<select id="decl-status"><option value="pendente"'+(r.status!=="entregue"?" selected":"")+'>Pendente</option><option value="entregue"'+(r.status==="entregue"?" selected":"")+'>Entregue</option></select>')
@@ -920,8 +955,11 @@ function bindCommon(){
   const ey=$("#evo-year");if(ey)ey.onchange=()=>{evoYear=parseInt(ey.value);render()};
   const my=$("#mei-year");if(my)my.onchange=()=>{meiYear=parseInt(my.value);render()};
   const mc=$("#mei-config");if(mc)mc.onsubmit=ev=>{ev.preventDefault();
+    const start=$("#mei-start")?$("#mei-start").value:"";
+    if(start)S.mei.startDate=start;
     S.mei.dasValue=parseFloat($("#mei-das-value").value)||0;
     S.mei.limit=parseFloat($("#mei-limit").value)||0;
+    if(S.mei.startDate)meiYear=parseInt(S.mei.startDate.slice(0,4))===new Date().getFullYear()?meiYear:Math.max(meiYear,parseInt(S.mei.startDate.slice(0,4)));
     save();render();toast("Dados do MEI salvos.");};
   const eq=$("#ef-q");if(eq)eq.oninput=()=>{entryFilter.q=eq.value;const p=eq.selectionStart;render();const n=$("#ef-q");n.focus();n.setSelectionRange(p,p)};
   const em=$("#ef-month");if(em)em.onchange=()=>{entryFilter.month=em.value;render()};

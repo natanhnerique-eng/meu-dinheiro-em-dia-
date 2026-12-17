@@ -74,7 +74,11 @@ no computador, direto pelo navegador.
 
 ### MEI (dentro de Meu Negócio)
 - Página própria **MEI — DAS e declaração**, abrindo por cima como as outras.
-- **DAS mensal**: os 12 meses do ano (com filtro por ano), vencimento no
+- Começa **zerado**: nada aparece até a pessoa informar a **data de
+  abertura/início**; as competências do DAS e os anos da declaração só são
+  mostrados **daquela data em diante** (sem meses anteriores como atrasados,
+  e sem alertas antes de configurar).
+- **DAS mensal**: os meses do ano a partir do início (com filtro por ano), vencimento no
   **dia 20 do mês seguinte** à competência, com prorrogação quando cai em
   sábado/domingo (feriados podem prorrogar também). Valor do DAS **editável**
   (padrão e por mês), marcar pago/pendente/atrasado e **alertas de 7/3/0
