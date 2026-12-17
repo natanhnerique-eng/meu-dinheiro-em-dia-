@@ -136,6 +136,48 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .stars button:active{transform:scale(.94)}
 .star-show{color:#f5b301;font-size:17px;letter-spacing:2px;white-space:nowrap}
 .star-show .off{color:var(--line)}
+
+/* --- visual banco digital (polimento) --- */
+:root{--radius:20px;--shadow:0 14px 34px rgba(7,24,46,.13)}
+[data-theme="dark"]{--shadow:0 16px 38px rgba(0,0,0,.45)}
+body{background:radial-gradient(900px 420px at 85% -120px,rgba(46,224,111,.14),transparent 60%),var(--bg)}
+.screen{background:radial-gradient(900px 420px at 85% -120px,rgba(46,224,111,.12),transparent 60%),var(--bg)}
+.brand{font-size:21px}
+.logo{width:46px;height:46px;border-radius:15px;background:linear-gradient(145deg,#123a66,#000 78%);border:1px solid rgba(46,224,111,.35)}
+.btn{background:linear-gradient(145deg,#16b657,#0b7a3c);border-radius:15px;box-shadow:0 8px 20px rgba(18,161,80,.28);transition:transform .12s,box-shadow .12s}
+.btn:hover{box-shadow:0 10px 24px rgba(18,161,80,.36)}
+.btn.navy{background:linear-gradient(145deg,#123a66,#07182e);box-shadow:0 8px 20px rgba(7,24,46,.30)}
+.btn.ghost{box-shadow:none}
+.hero{background:linear-gradient(150deg,#123a66 0%,#07182e 55%,#000 100%);border:1px solid rgba(46,224,111,.28);border-radius:28px;padding:28px}
+.hero:before{content:"";position:absolute;left:-90px;bottom:-130px;width:260px;height:260px;border-radius:50%;background:rgba(46,224,111,.10)}
+.hero>*{position:relative;z-index:1}
+.amount{font-variant-numeric:tabular-nums}
+.card,.item,.option-card,.menu-grid button{border-radius:20px}
+.card .big,.item .val{font-variant-numeric:tabular-nums}
+.area-card{border-radius:26px;padding:28px;border:1px solid rgba(255,255,255,.14);transition:transform .15s}
+.area-card:hover{transform:translateY(-2px)}
+.area-card.pessoal{background:linear-gradient(150deg,#123a66,#000 88%)}
+.area-card.negocio{background:linear-gradient(150deg,#0e8a45,#03240f 88%)}
+.area-card .t{font-size:24px}
+.option-card{transition:transform .12s,border-color .12s}
+.option-card:hover{border-color:rgba(46,224,111,.55)}
+.option-ico{border-radius:16px;border:1px solid rgba(46,224,111,.30)}
+.section h2{font-size:20px}
+input,select,textarea{border-radius:14px;padding:12px 13px}
+input:focus,select:focus,textarea:focus{box-shadow:0 0 0 3px rgba(46,224,111,.20)}
+.bottomnav{background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(14px);box-shadow:0 -8px 28px rgba(0,0,0,.14)}
+.bottomnav button.active{color:var(--green2)}
+[data-theme="dark"] .bottomnav button.active{color:#2ee06f}
+.bottomnav button.add .ico{background:linear-gradient(145deg,#16b657,#0b7a3c);box-shadow:0 10px 24px rgba(18,161,80,.42)}
+.modal{border-radius:28px 28px 0 0}
+@media(min-width:640px){.modal{border-radius:28px}}
+.toast{border:1px solid rgba(46,224,111,.40);border-radius:16px}
+.login .box{border-radius:30px;border:1px solid rgba(46,224,111,.25)}
+.notice{border-radius:16px}
+.badge{padding:3px 10px}
+.progress{height:10px}
+.progress>i{background:linear-gradient(90deg,#0b7a3c,#2ee06f);border-radius:99px}
+@media(prefers-reduced-motion:reduce){.area-card:hover{transform:none}.btn{transition:none}}
 </style>
 </head>
 <body>
