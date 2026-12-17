@@ -155,6 +155,11 @@ function load(){
   st.theme=st.theme||localStorage.getItem(LEGACY_THEME)||"dark";
   st.categories=Array.isArray(st.categories)&&st.categories.length?st.categories:[...DEFAULT_CATS];
   for(const k of["entries","cards","cardPurchases","debts","suppliers","clients","boletos"])if(!Array.isArray(st[k]))st[k]=[];
+  if(!st.mei||typeof st.mei!=="object")st.mei={};
+  st.mei.dasValue=Number(st.mei.dasValue)||0;
+  st.mei.limit=Number(st.mei.limit)||0;
+  if(!st.mei.das||typeof st.mei.das!=="object")st.mei.das={};
+  if(!st.mei.declarations||typeof st.mei.declarations!=="object")st.mei.declarations={};
   if(!st.legacyImported){
     try{const old=JSON.parse(localStorage.getItem(LEGACY)||"[]");
       if(Array.isArray(old))for(const e of old){
@@ -171,7 +176,7 @@ let showEvolution=true, evoYear=new Date().getFullYear();
 /* Pilha de telas: escolha da área -> área aberta -> página interna.
    Valores (saldo/totais) só aparecem dentro da área/página aberta. */
 let stack=[{name:"home"}];
-const PAGE_TITLES={lancamentos:"Lançamentos",contas:"Contas",cartoes:"Cartões e bancos",boletos:"Boletos",dividas:"Dívidas",evolucao:"Evolução financeira",relatorios:"Relatórios",clientes:"Clientes",fornecedores:"Fornecedores",adicionar:"Adicionar"};
+const PAGE_TITLES={lancamentos:"Lançamentos",contas:"Contas",cartoes:"Cartões e bancos",boletos:"Boletos",dividas:"Dívidas",evolucao:"Evolução financeira",relatorios:"Relatórios",clientes:"Clientes",fornecedores:"Fornecedores",adicionar:"Adicionar",mei:"MEI — DAS e declaração"};
 function cur(){return stack[stack.length-1]}
 function routeHash(){return stack.map(x=>x.name==="home"?"":x.name==="area"?S.area:x.page).filter(Boolean).join("/")}
 function syncHash(replace){const h="#/"+routeHash();try{replace?history.replaceState(null,"",h):history.pushState(null,"",h)}catch(e){}}
@@ -189,6 +194,7 @@ function restoreFromHash(){
   if(parts[0]==="pessoal"||parts[0]==="negocio"){S.area=parts[0];stack=[{name:"home"},{name:"area"}];
     if(parts[1]&&PAGE_TITLES[parts[1]])stack.push({name:"page",page:parts[1]});}
 }
+let meiYear=new Date().getFullYear();
 let boletoFilter={q:"",status:"todos",onlyLate:false,sort:"vencimento"};
 let entryFilter={q:"",month:monthKey(todayISO()),status:"todos"};
 function loggedIn(){return !!S.user&&sessionStorage.getItem(SESSION)==="1"}
@@ -293,6 +299,7 @@ function pageScreenHTML(page){
   else if(page==="clientes")body=partyPageHTML("clients");
   else if(page==="fornecedores")body=partyPageHTML("suppliers");
   else if(page==="adicionar")body=addHTML();
+  else if(page==="mei")body=meiHTML();
   return pageHead(PAGE_TITLES[page]||"Página",areaName())+'<div class="wrap">'+body+'</div>';
 }
 function contasMenuHTML(){
@@ -300,7 +307,8 @@ function contasMenuHTML(){
   return '<div class="option-list">'
     +optionCard("cartoes","card","Cartões e bancos","Limite, fatura do mês e compras parceladas")
     +optionCard("boletos","receipt","Boletos","Fornecedores, vencimentos e alertas",true)
-    +(biz?optionCard("clientes","users","Clientes","Cadastro de clientes")
+    +(biz?optionCard("mei","receipt","MEI — DAS e declaração","Vencimentos do DAS e declaração anual",true)
+         +optionCard("clientes","users","Clientes","Cadastro de clientes")
          +optionCard("fornecedores","truck","Fornecedores","Cadastro de fornecedores",true):"")
     +'</div>';
 }
@@ -360,6 +368,11 @@ function areaHomeHTML(){
     h+='<div class="section"><h2>Alertas de boletos</h2></div><div class="list">'
       +alerts.sort((a,b)=>a.due.localeCompare(b.due)).map(b=>boletoItem(b)).join("")+'</div>';
   }
+  if(biz){const ma=meiAlerts();
+    if(ma.length)h+='<div class="section"><h2>Alertas do MEI</h2><span class="spacer"></span><button class="btn ghost small" data-act="open-page" data-v="mei">Abrir MEI</button></div><div class="list">'
+      +ma.map(x=>'<div class="item"><div class="main"><div class="desc">'+esc(x.title)+'</div><div class="meta">'+esc(x.meta)+'</div></div>'
+      +'<span class="badge '+(x.late?"atrasado":"alerta")+'">'+esc(x.badge)+'</span></div>').join("")+'</div>';
+  }
   h+='<div class="section"><h2>Opções</h2></div><div class="option-list">'
     +optionCard("lancamentos","list","Lançamentos",biz?"Contas a pagar, a receber e histórico":"Receitas, despesas e histórico")
     +optionCard("contas","wallet","Contas","Cartões, boletos"+(biz?", clientes e fornecedores":""),true)
@@ -367,7 +380,8 @@ function areaHomeHTML(){
     +optionCard("boletos","receipt","Boletos","Vencimentos, alertas e atrasados",true)
     +optionCard("dividas","trendDown","Dívidas","Empréstimos e financiamentos")
     +optionCard("evolucao","chart","Evolução financeira","Mês a mês, com filtro por ano",true)
-    +(biz?optionCard("relatorios","report","Relatórios","Resumo financeiro do negócio")
+    +(biz?optionCard("mei","receipt","MEI — DAS e declaração","Vencimentos do DAS, declaração anual e limite",true)
+         +optionCard("relatorios","report","Relatórios","Resumo financeiro do negócio")
          +optionCard("clientes","users","Clientes","Cadastro de clientes",true)
          +optionCard("fornecedores","truck","Fornecedores","Cadastro de fornecedores"):"")
     +'</div>';
@@ -521,6 +535,127 @@ function partyPageHTML(kind){
       +'<button class="btn danger small" data-act="del-party" data-kind="'+kind+'" data-id="'+p.id+'">Excluir</button></div>').join("")+'</div>'
       :'<div class="empty">Nenhum cadastro ainda.<div style="height:12px"></div><button class="btn small" data-act="new-party" data-kind="'+kind+'">Cadastrar '+(kind==="clients"?"cliente":"fornecedor")+'</button></div>');
 }
+
+/* ---------- MEI: DAS, declaração anual e limite ---------- */
+const MEI_LINKS={
+  pgmei:"https://www8.receita.fazenda.gov.br/SimplesNacional/Aplicacoes/ATSPO/pgmei.app/Identificacao",
+  portal:"https://www.gov.br/empresas-e-negocios/pt-br/empreendedor"};
+function dasDueISO(year,month){ /* competência month (1-12); vence dia 20 do mês seguinte */
+  let y=year,m=month+1;if(m>12){m=1;y++}
+  const d=new Date(y,m-1,20);
+  while(d.getDay()===0||d.getDay()===6)d.setDate(d.getDate()+1); /* fim de semana prorroga p/ próximo dia útil */
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+function dasKey(y,m){return y+"-"+String(m).padStart(2,"0")}
+function dasRecord(y,m){return S.mei.das[dasKey(y,m)]||{status:"pendente"}}
+function dasStatus(y,m){const r=dasRecord(y,m);if(r.status==="pago")return"pago";
+  return daysUntil(dasDueISO(y,m))<0?"atrasado":"pendente"}
+function meiAlerts(){
+  const out=[],now=new Date();
+  for(const y of[now.getFullYear()-1,now.getFullYear()])for(let m=1;m<=12;m++){
+    if(dasStatus(y,m)==="pago")continue;
+    const due=dasDueISO(y,m),d=daysUntil(due);
+    if(d<0||[7,3,0].includes(d))out.push({title:"DAS-MEI de "+monthLabel(dasKey(y,m)),
+      meta:"Vencimento "+fmtDate(due)+(d<0?" · "+Math.abs(d)+" dia(s) atrasado":d===0?" · vence hoje":" · vence em "+d+" dia(s)"),
+      badge:d<0?"atrasado":"alerta "+d+"d",late:d<0,sort:due});
+  }
+  const base=now.getFullYear()-1,decl=S.mei.declarations[String(base)];
+  if(!decl||decl.status!=="entregue"){
+    const due=(base+1)+"-05-31",d=daysUntil(due);
+    if(d<0||d<=30)out.push({title:"Declaração Anual do MEI (DASN-SIMEI) "+base,
+      meta:"Prazo "+fmtDate(due)+(d<0?" · prazo vencido":" · faltam "+d+" dia(s)"),
+      badge:d<0?"atrasado":"declaração",late:d<0,sort:due});
+  }
+  return out.sort((a,b)=>a.sort.localeCompare(b.sort)).slice(0,6);
+}
+function meiHTML(){
+  const y=meiYear;
+  const years=new Set([new Date().getFullYear(),new Date().getFullYear()-1]);
+  Object.keys(S.mei.das).forEach(k=>years.add(parseInt(k.slice(0,4))));
+  const yearOpts=[...years].sort((a,b)=>b-a).map(v=>'<option value="'+v+'"'+(v===y?" selected":"")+'>'+v+'</option>').join("");
+  const receitaAno=sum(entries("negocio").filter(e=>e.type==="receita"&&parseISO(e.date).getFullYear()===y));
+  const limit=S.mei.limit,pct=limit?Math.min(100,receitaAno/limit*100):0;
+  let rows="",paidCount=0,openTotal=0;
+  for(let m=1;m<=12;m++){
+    const r=dasRecord(y,m),st=dasStatus(y,m),due=dasDueISO(y,m),d=daysUntil(due);
+    const amount=Number(r.amount)||S.mei.dasValue;
+    if(st==="pago")paidCount++;else openTotal+=amount;
+    const alert=st!=="pago"&&[7,3,0].includes(d);
+    rows+='<div class="item"><div class="main"><div class="desc">DAS de '+esc(monthLabel(dasKey(y,m)))+'</div>'
+      +'<div class="meta">Vence '+fmtDate(due)+(st==="pago"&&r.paidDate?" · pago em "+fmtDate(r.paidDate)
+        :st==="atrasado"?" · "+Math.abs(d)+" dia(s) atrasado":d===0?" · vence hoje":" · em "+d+" dia(s)")+'</div></div>'
+      +(alert?'<span class="badge alerta">alerta '+d+'d</span>':"")
+      +'<span class="badge '+st+'">'+st+'</span>'
+      +'<div class="val">'+(amount?fmt(amount):"informar valor")+'</div>'
+      +'<button class="btn ghost small" data-act="toggle-das" data-y="'+y+'" data-m="'+m+'">'+(st==="pago"?"Reabrir":"Marcar pago")+'</button>'
+      +'<button class="btn ghost small" data-act="edit-das" data-y="'+y+'" data-m="'+m+'">Valor</button></div>';
+  }
+  const declYears=Object.keys(S.mei.declarations).sort((a,b)=>b-a);
+  const declRows=declYears.length?declYears.map(base=>{
+      const r=S.mei.declarations[base],due=(parseInt(base)+1)+"-05-31";
+      const st=r.status==="entregue"?"entregue":(daysUntil(due)<0?"atrasado":"pendente");
+      return '<div class="item"><div class="main"><div class="desc">Declaração anual (DASN-SIMEI) — ano-base '+esc(base)+'</div>'
+        +'<div class="meta">Prazo '+fmtDate(due)+(r.date?" · entregue em "+fmtDate(r.date):"")+(r.receipt?" · recibo "+esc(r.receipt):"")+'</div></div>'
+        +'<span class="badge '+(st==="entregue"?"pago":st)+'">'+st+'</span>'
+        +'<button class="btn ghost small" data-act="edit-declaration" data-y="'+esc(base)+'">Editar</button>'
+        +'<button class="btn danger small" data-act="del-declaration" data-y="'+esc(base)+'">Excluir</button></div>';
+    }).join(""):'<div class="empty">Nenhuma declaração registrada ainda. Registre o ano-base para acompanhar o prazo de 31 de maio do ano seguinte.</div>';
+  return '<div class="notice" style="margin:0 0 14px">O app <b>só acompanha</b> vencimentos e prazos. Emitir/pagar o DAS e enviar a declaração é feito por você nos <b>sites oficiais</b> abaixo — o app não paga nem declara por você, e nunca pede sua senha gov.br.</div>'
+  +'<div class="option-list">'
+  +'<a class="option-card" href="'+MEI_LINKS.pgmei+'" target="_blank" rel="noopener noreferrer" style="text-decoration:none"><span class="option-ico">'+ico("receipt")+'</span><span><span class="ot">Emitir o DAS (PGMEI — Receita Federal)</span><span class="od" style="display:block">Site oficial para gerar a guia mensal do MEI</span></span><span class="chev">'+ico("chev")+'</span></a>'
+  +'<a class="option-card" href="'+MEI_LINKS.portal+'" target="_blank" rel="noopener noreferrer" style="text-decoration:none"><span class="option-ico green">'+ico("report")+'</span><span><span class="ot">Declaração Anual do MEI (DASN-SIMEI)</span><span class="od" style="display:block">Portal do Empreendedor (gov.br) → Já sou MEI → Declaração Anual de Faturamento</span></span><span class="chev">'+ico("chev")+'</span></a>'
+  +'</div>'
+  +'<div class="section"><h2>Meus dados do MEI</h2></div>'
+  +'<form id="mei-config" class="card">'
+  +field("Valor do seu DAS mensal (R$)",'<input id="mei-das-value" type="number" inputmode="decimal" step="0.01" min="0" value="'+(S.mei.dasValue||"")+'" placeholder="Informe o valor da sua guia">')
+  +field("Limite de faturamento anual que você quer acompanhar (R$)",'<input id="mei-limit" type="number" inputmode="decimal" step="0.01" min="0" value="'+(S.mei.limit||"")+'" placeholder="Informe o limite do seu ano">')
+  +'<div class="sub" style="margin-top:8px">Confira o valor e o limite vigentes no Portal do Empreendedor — eles podem mudar por lei/ano.</div>'
+  +'<div class="actions" style="display:flex;margin-top:14px"><button class="btn" style="flex:1">Salvar dados do MEI</button></div></form>'
+  +'<div class="section"><h2>Faturamento do negócio em '+y+'</h2></div>'
+  +'<div class="card"><div class="sub">Receitas lançadas em Meu Negócio neste ano</div><div class="big">'+fmt(receitaAno)+'</div>'
+  +(limit?'<div class="progress"><i style="width:'+pct+'%;'+(receitaAno>limit?"background:var(--red)":"")+'"></i></div>'
+    +'<div class="'+(receitaAno>limit?"neg":"sub")+'">'+pct.toFixed(1).replace(".",",")+'% do limite informado ('+fmt(limit)+')'
+    +(receitaAno>limit?" — acima do limite informado! Confira as regras no Portal do Empreendedor.":" · faltam "+fmt(limit-receitaAno))+'</div>'
+    :'<div class="sub">Informe o limite anual acima para comparar com o faturamento.</div>')
+  +'</div>'
+  +'<div class="section"><h2>DAS mensal — competências de</h2><span class="spacer"></span>'
+  +'<select id="mei-year" style="width:auto" aria-label="Ano do DAS">'+yearOpts+'</select></div>'
+  +'<div class="grid">'+statCard("DAS pagos no ano",paidCount+" de 12",paidCount===12?"pos":"")
+  +statCard("DAS em aberto no ano",fmt(openTotal),openTotal?"warn":"pos")+'</div>'
+  +'<div class="sub" style="margin-bottom:10px">Cada DAS vence no <b>dia 20 do mês seguinte</b> à competência; se cair em sábado ou domingo, prorroga para o próximo dia útil (feriados podem prorrogar também — confira na guia oficial).</div>'
+  +'<div class="list">'+rows+'</div>'
+  +'<div class="section"><h2>Declaração anual (DASN-SIMEI)</h2><span class="spacer"></span>'
+  +'<button class="btn small" data-act="edit-declaration">+ Registrar declaração</button></div>'
+  +'<div class="sub" style="margin-bottom:10px">Prazo: <b>31 de maio do ano seguinte</b> ao ano-base, mesmo sem faturamento. É a declaração da empresa (CNPJ) — não substitui o Imposto de Renda da pessoa física, se você for obrigado a declarar.</div>'
+  +(declYears.length?'<div class="list">'+declRows+'</div>':declRows);
+}
+function dasAmountForm(y,m){
+  const r=dasRecord(y,m);
+  openModal('<h2>Valor do DAS — '+esc(monthLabel(dasKey(y,m)))+'</h2><form id="das-form">'
+  +field("Valor deste mês (R$)",'<input id="das-amount" type="number" inputmode="decimal" step="0.01" min="0" value="'+(Number(r.amount)||S.mei.dasValue||"")+'" placeholder="Valor da guia oficial">')
+  +'<div class="sub">Deixe igual ao valor padrão ou ajuste só este mês (ex.: guia com multa/juros).</div>'
+  +'<div class="actions"><button type="button" class="btn ghost" data-act="close-modal">Cancelar</button><button class="btn">Salvar</button></div></form>');
+  bindModalActions();
+  $("#das-form").onsubmit=ev=>{ev.preventDefault();
+    const rec={...r,amount:parseFloat($("#das-amount").value)||0};
+    S.mei.das[dasKey(y,m)]=rec;save();closeModal();render();toast("Valor do DAS salvo.");};
+}
+function declarationForm(base){
+  const r=(base&&S.mei.declarations[String(base)])||{status:"pendente",date:"",receipt:""};
+  const defBase=base||(new Date().getFullYear()-1);
+  openModal('<h2>Declaração Anual do MEI (DASN-SIMEI)</h2><div class="sub">Registro de acompanhamento — o envio é no site oficial.</div><form id="decl-form">'
+  +field("Ano-base (ano do faturamento)",'<input id="decl-base" type="number" min="2009" max="2100" required value="'+defBase+'">')
+  +field("Situação",'<select id="decl-status"><option value="pendente"'+(r.status!=="entregue"?" selected":"")+'>Pendente</option><option value="entregue"'+(r.status==="entregue"?" selected":"")+'>Entregue</option></select>')
+  +field("Data de entrega (se já entregou)",'<input id="decl-date" type="date" value="'+esc(r.date||"")+'">')
+  +field("Número do recibo (opcional)",'<input id="decl-receipt" value="'+esc(r.receipt||"")+'" placeholder="Copie do comprovante oficial">')
+  +'<div class="actions"><button type="button" class="btn ghost" data-act="close-modal">Cancelar</button><button class="btn">Salvar</button></div></form>');
+  bindModalActions();
+  $("#decl-form").onsubmit=ev=>{ev.preventDefault();
+    const b=$("#decl-base").value;
+    S.mei.declarations[b]={status:$("#decl-status").value,date:$("#decl-date").value,receipt:$("#decl-receipt").value.trim()};
+    save();closeModal();render();toast("Declaração registrada.");};
+}
+
 /* ---------- dívidas ---------- */
 const DEBT_TYPES={pessoal:"Empréstimo pessoal",consignado:"Consignado",clt:"Empréstimo CLT",financiamento:"Financiamento",carta:"Carta de crédito",outro:"Outro"};
 function debtsHTML(){
@@ -551,7 +686,8 @@ function addHTML(){
   +'<button data-act="scan-boleto"><span>📷</span>Escanear boleto<small>Código de barras pela câmera</small></button>'
   +'<button data-act="new-card"><span>💳</span>Cartão / banco<small>Só o nome do banco</small></button>'
   +'<button data-act="new-debt"><span>📉</span>Dívida<small>Empréstimo ou financiamento</small></button>'
-  +(biz?'<button data-act="new-party" data-kind="clients"><span>👤</span>Cliente<small>Cadastro rápido</small></button>'
+  +(biz?'<button data-act="open-page" data-v="mei"><span>🧾</span>MEI — DAS e declaração<small>Vencimentos e prazos</small></button>'
+        +'<button data-act="new-party" data-kind="clients"><span>👤</span>Cliente<small>Cadastro rápido</small></button>'
         +'<button data-act="new-party" data-kind="suppliers"><span>🏭</span>Fornecedor<small>Cadastro rápido</small></button>':"")
   +'<button data-act="new-category"><span>🏷️</span>Categoria<small>Água, luz, internet…</small></button>'
   +'<button data-act="backup"><span>💾</span>Backup<small>Exportar / importar dados</small></button>'
@@ -764,6 +900,11 @@ function bindModalActions(){
 function bindCommon(){
   document.querySelectorAll("#app [data-act]").forEach(el=>{el.onclick=()=>handleAction(el)});
   const ey=$("#evo-year");if(ey)ey.onchange=()=>{evoYear=parseInt(ey.value);render()};
+  const my=$("#mei-year");if(my)my.onchange=()=>{meiYear=parseInt(my.value);render()};
+  const mc=$("#mei-config");if(mc)mc.onsubmit=ev=>{ev.preventDefault();
+    S.mei.dasValue=parseFloat($("#mei-das-value").value)||0;
+    S.mei.limit=parseFloat($("#mei-limit").value)||0;
+    save();render();toast("Dados do MEI salvos.");};
   const eq=$("#ef-q");if(eq)eq.oninput=()=>{entryFilter.q=eq.value;const p=eq.selectionStart;render();const n=$("#ef-q");n.focus();n.setSelectionRange(p,p)};
   const em=$("#ef-month");if(em)em.onchange=()=>{entryFilter.month=em.value;render()};
   const es=$("#ef-status");if(es)es.onchange=()=>{entryFilter.status=es.value;render()};
@@ -804,6 +945,13 @@ function handleAction(el){
   else if(act==="del-boleto"){if(confirm("Excluir este boleto?")){S.boletos=S.boletos.filter(b=>b.id!==id);save();render();toast("Boleto excluído.")}}
   else if(act==="new-party")partyForm(el.dataset.kind);
   else if(act==="del-party"){if(confirm("Excluir este cadastro?")){S[el.dataset.kind]=S[el.dataset.kind].filter(p=>p.id!==id);save();render()}}
+  else if(act==="toggle-das"){const y=parseInt(el.dataset.y),m=parseInt(el.dataset.m),k=dasKey(y,m);
+    const r={...dasRecord(y,m)};r.status=r.status==="pago"?"pendente":"pago";
+    r.paidDate=r.status==="pago"?todayISO():null;S.mei.das[k]=r;save();render();
+    toast(r.status==="pago"?"DAS marcado como pago.":"DAS reaberto como pendente.");}
+  else if(act==="edit-das")dasAmountForm(parseInt(el.dataset.y),parseInt(el.dataset.m));
+  else if(act==="edit-declaration")declarationForm(el.dataset.y);
+  else if(act==="del-declaration"){if(confirm("Excluir este registro de declaração?")){delete S.mei.declarations[el.dataset.y];save();render();toast("Registro excluído.")}}
   else if(act==="new-category")categoryModal();
   else if(act==="del-category"){S.categories=S.categories.filter(c=>c!==el.dataset.v);if(!S.categories.length)S.categories=["Outros"];save();categoryModal()}
   else if(act==="backup")backupModal();

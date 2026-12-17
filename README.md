@@ -69,6 +69,28 @@ no computador, direto pelo navegador.
   atrasados e maiores despesas do mês por categoria.
 - **Histórico de movimentações empresariais** separado do pessoal.
 
+### MEI (dentro de Meu Negócio)
+- Página própria **MEI — DAS e declaração**, abrindo por cima como as outras.
+- **DAS mensal**: os 12 meses do ano (com filtro por ano), vencimento no
+  **dia 20 do mês seguinte** à competência, com prorrogação quando cai em
+  sábado/domingo (feriados podem prorrogar também). Valor do DAS **editável**
+  (padrão e por mês), marcar pago/pendente/atrasado e **alertas de 7/3/0
+  dias** também na tela da área Meu Negócio.
+- **Declaração Anual do MEI (DASN-SIMEI)**: registro por ano-base, prazo de
+  **31 de maio do ano seguinte**, entregue/pendente/atrasado, data de entrega
+  e número do recibo opcional.
+- **Limite de faturamento**: campo editável comparado à soma das receitas de
+  Meu Negócio no ano, com barra de progresso. Confira o limite vigente no
+  Portal do Empreendedor (pode mudar por lei/ano) — o app não fixa valor.
+- Links oficiais (nova aba): PGMEI da Receita Federal para emitir o DAS
+  (https://www8.receita.fazenda.gov.br/SimplesNacional/Aplicacoes/ATSPO/pgmei.app/Identificacao)
+  e Portal do Empreendedor para a declaração
+  (https://www.gov.br/empresas-e-negocios/pt-br/empreendedor →
+  Já sou MEI → Declaração Anual de Faturamento).
+  O app **só acompanha** — não paga o DAS nem envia a declaração, e nunca
+  pede senha gov.br. A DASN-SIMEI é da empresa (CNPJ) e não substitui o
+  Imposto de Renda da pessoa física, se houver obrigação.
+
 ### Gestão de boletos
 - Cadastro manual (fornecedor, valor, vencimento, código de barras digitável)
   com **confirmação antes de salvar** e visualização individual.
