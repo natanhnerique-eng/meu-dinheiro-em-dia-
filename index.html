@@ -143,6 +143,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .public-reviews .pr-item{padding:12px 0;border-bottom:1px solid var(--line)}
 .public-reviews .pr-item:last-child{border-bottom:0;padding-bottom:2px}
 .public-reviews .pr-meta{color:var(--muted);font-size:12px;margin-top:4px}
+.party-open{display:block;width:100%;text-align:left;color:var(--text);padding:0}
+.party-open .desc{font-size:16px}
+.party-totals{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.party-totals .pt{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:7px 11px;font-size:13px}
+.party-totals .pt b{font-variant-numeric:tabular-nums}
+.party-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
 
 /* --- visual banco digital (polimento) --- */
 :root{--radius:20px;--shadow:0 14px 34px rgba(7,24,46,.13)}
@@ -259,7 +265,33 @@ function load(){
   return st;
 }
 function save(){localStorage.setItem(KEY,JSON.stringify(S));localStorage.setItem(LEGACY_THEME,S.theme)}
+function normName(v){return String(v||"").trim().toLowerCase()}
+function normalizeParties(st){
+  for(const k of["entries","cards","cardPurchases","debts","suppliers","clients","boletos"])
+    if(!Array.isArray(st[k]))st[k]=[];
+  const clean=list=>list.filter(x=>x&&typeof x==="object").map(x=>({
+    id:String(x.id||uid()),name:String(x.name||"").trim()||"Sem nome",
+    contact:String(x.contact||""),note:String(x.note||"")}));
+  st.clients=clean(st.clients);st.suppliers=clean(st.suppliers);
+  /* Lançamentos antigos guardavam só o nome: vincula pelo nome, sem apagar nada. */
+  for(const e of st.entries){
+    if(typeof e.partyId!=="string")e.partyId="";
+    if(!e.partyId&&e.party){
+      const list=e.type==="receita"?st.clients:st.suppliers;
+      const hit=list.find(x=>normName(x.name)===normName(e.party));
+      if(hit)e.partyId=hit.id;
+    }
+  }
+  for(const b of st.boletos){
+    if(typeof b.supplierId!=="string")b.supplierId="";
+    if(!b.supplierId&&b.supplier){
+      const hit=st.suppliers.find(x=>normName(x.name)===normName(b.supplier));
+      if(hit)b.supplierId=hit.id;
+    }
+  }
+}
 function ensureExtras(st){
+  normalizeParties(st);
   if(!Array.isArray(st.reviews))st.reviews=[];
   /* Sem informações pessoais: remove nome/e-mail antigos das avaliações e do acesso local. */
   st.reviews=st.reviews.map(r=>({id:r.id||uid(),stars:Math.max(1,Math.min(5,parseInt(r.stars)||0)),
@@ -465,7 +497,12 @@ function installCardHTML(){
 }
 const PAGE_TITLES={lancamentos:"Lançamentos",contas:"Contas",cartoes:"Cartões e bancos",boletos:"Boletos",dividas:"Dívidas",evolucao:"Evolução financeira",relatorios:"Relatórios",clientes:"Clientes",fornecedores:"Fornecedores",adicionar:"Adicionar",mei:"MEI — DAS e declaração",avaliacao:"Avaliar o app",admin:"Área do administrador"};
 function cur(){return stack[stack.length-1]}
-function routeHash(){return stack.map(x=>x.name==="home"?"":x.name==="area"?S.area:x.page).filter(Boolean).join("/")}
+function routeHash(){return stack.map((x,i)=>{
+  if(x.name==="home")return "";
+  if(x.name==="area")return S.area;
+  if(x.partyId&&stack[i-1]&&stack[i-1].page===x.page&&!stack[i-1].partyId)return encodeURIComponent(x.partyId);
+  return x.page+(x.partyId?"/"+encodeURIComponent(x.partyId):"");
+}).filter(Boolean).join("/")}
 function syncHash(replace){const h="#/"+routeHash();try{replace?history.replaceState(null,"",h):history.pushState(null,"",h)}catch(e){}}
 function openArea(area){S.area=area;save();stack=[{name:"home"},{name:"area"}];syncHash();render()}
 function openPage(page){if(cur().name==="page"&&cur().page===page)return;
@@ -473,6 +510,11 @@ function openPage(page){if(cur().name==="page"&&cur().page===page)return;
   if(cur().name==="page"){stack[stack.length-1]={name:"page",page};syncHash(true)}
   else{stack.push({name:"page",page});syncHash()}
   render()}
+function openParty(kind,id){
+  const page=kind==="clients"?"clientes":"fornecedores";
+  if(cur().name==="page"&&cur().page===page&&cur().partyId===id)return;
+  stack.push({name:"page",page,partyId:id,kind});syncHash();render();
+}
 function goBack(){if(stack.length>1)history.back()}
 window.addEventListener("popstate",()=>{if(stack.length>1){stack.pop();render()}else render()});
 function restoreFromHash(){
@@ -480,10 +522,18 @@ function restoreFromHash(){
   if(!parts.length)return;
   if(parts[0]==="avaliacao"||parts[0]==="admin"){stack=[{name:"home"},{name:"page",page:parts[0]}];return}
   if(parts[0]==="pessoal"||parts[0]==="negocio"){S.area=parts[0];stack=[{name:"home"},{name:"area"}];
-    if(parts[1]&&PAGE_TITLES[parts[1]])stack.push({name:"page",page:parts[1]});}
+    if(parts[1]&&PAGE_TITLES[parts[1]]){
+      const scr={name:"page",page:parts[1]};
+      stack.push(scr);
+      if(parts[2]&&(parts[1]==="clientes"||parts[1]==="fornecedores")){
+        stack.push({name:"page",page:parts[1],partyId:decodeURIComponent(parts[2]),
+          kind:parts[1]==="clientes"?"clients":"suppliers"});
+      }
+    }}
 }
 let meiYear=new Date().getFullYear();
 let boletoFilter={q:"",status:"todos",onlyLate:false,sort:"vencimento"};
+let partyFilter={clients:"",suppliers:""};
 let entryFilter={q:"",month:monthKey(todayISO()),status:"todos"};
 function loggedIn(){return !!S.user&&sessionStorage.getItem(SESSION)==="1"}
 function toast(msg){$("#toast-root").innerHTML='<div class="toast">'+esc(msg)+"</div>";setTimeout(()=>{$("#toast-root").innerHTML=""},3400)}
@@ -535,7 +585,7 @@ function render(){
   stack.slice(1).forEach((scr,i)=>{
     const top=i===stack.length-2;
     h+='<div class="screen'+(top?" enter":"")+'" data-depth="'+(i+1)+'">'
-      +(scr.name==="area"?areaScreenHTML():pageScreenHTML(scr.page))+'</div>';
+      +(scr.name==="area"?areaScreenHTML():pageScreenHTML(scr.page,scr))+'</div>';
   });
   if(stack.some(x=>x.name==="area"))h+=bottomNavHTML();
   $("#app").innerHTML=h;
@@ -584,7 +634,7 @@ function areaScreenHTML(){
   return pageHead(areaName(),S.area==="negocio"?"Controle empresarial":"Controle pessoal")
     +'<div class="wrap">'+areaHomeHTML()+'</div>';
 }
-function pageScreenHTML(page){
+function pageScreenHTML(page,scr){
   let body="";
   if(page==="lancamentos")body=entriesHTML();
   else if(page==="contas")body=contasMenuHTML();
@@ -593,14 +643,19 @@ function pageScreenHTML(page){
   else if(page==="dividas")body=debtsHTML();
   else if(page==="evolucao")body=evolutionHTML();
   else if(page==="relatorios")body=bizReportHTML();
-  else if(page==="clientes")body=partyPageHTML("clients");
-  else if(page==="fornecedores")body=partyPageHTML("suppliers");
+  else if(page==="clientes")body=partyPageHTML("clients",scr&&scr.partyId);
+  else if(page==="fornecedores")body=partyPageHTML("suppliers",scr&&scr.partyId);
   else if(page==="adicionar")body=addHTML();
   else if(page==="mei")body=meiHTML();
   else if(page==="avaliacao")body=reviewHTML();
   else if(page==="admin")body=adminHTML();
   const sub=(page==="avaliacao"||page==="admin")?"Meu Dinheiro em Dia":areaName();
-  return pageHead(PAGE_TITLES[page]||"Página",sub)+'<div class="wrap">'+body+'</div>';
+  let title=PAGE_TITLES[page]||"Página";
+  if(scr&&scr.partyId&&(page==="clientes"||page==="fornecedores")){
+    const party=S[page==="clientes"?"clients":"suppliers"].find(x=>x.id===scr.partyId);
+    if(party)title=party.name;
+  }
+  return pageHead(title,sub)+'<div class="wrap">'+body+'</div>';
 }
 function contasMenuHTML(){
   const biz=S.area==="negocio";
@@ -609,8 +664,8 @@ function contasMenuHTML(){
     +optionCard("boletos","receipt","Boletos","Fornecedores, vencimentos e alertas",true)
     +(biz&&S.settings.showMei?optionCard("mei","receipt","MEI — DAS e declaração","Vencimentos do DAS e declaração anual",true):"")
     +(biz?
-         +optionCard("clientes","users","Clientes","Cadastro de clientes")
-         +optionCard("fornecedores","truck","Fornecedores","Cadastro de fornecedores",true):"")
+         +optionCard("clientes","users","Clientes","Quem te deve e quanto já pagou")
+         +optionCard("fornecedores","truck","Fornecedores","Quanto você deve e já pagou",true):"")
     +'</div>';
 }
 function evolutionHTML(){
@@ -683,8 +738,8 @@ function areaHomeHTML(){
     +(biz&&S.settings.showMei?optionCard("mei","receipt","MEI — DAS e declaração","Vencimentos do DAS, declaração anual e limite",true):"")
     +(biz?
          +optionCard("relatorios","report","Relatórios","Resumo financeiro do negócio")
-         +optionCard("clientes","users","Clientes","Cadastro de clientes",true)
-         +optionCard("fornecedores","truck","Fornecedores","Cadastro de fornecedores"):"")
+         +optionCard("clientes","users","Clientes","Quem te deve e quanto já pagou",true)
+         +optionCard("fornecedores","truck","Fornecedores","Quanto você deve e já pagou"):"")
     +optionCard("avaliacao","star","Avaliar o app","Estrelas e comentário para a gente melhorar",true)
     +'</div>';
   if(S.entries.length>=5&&!S.reviews.length&&!S.feedbackDismissed){
@@ -850,13 +905,138 @@ function boletosHTML(){
     +(l.length?'<div class="list">'+l.map(boletoItem).join("")+'</div>':'<div class="empty">Nenhum boleto neste filtro. Ex.: Supprime R$ 200 e Coca-Cola R$ 150 vencendo em 5 dias apareceriam aqui com alerta.</div>')
     +(paid.length?'<div class="section"><h2>Histórico de boletos pagos</h2></div><div class="list">'+paid.slice(0,10).map(boletoItem).join("")+'</div>':"");
 }
-function partyPageHTML(kind){
-  const list=S[kind], title=kind==="clients"?"Clientes":"Fornecedores";
-  return '<div class="section"><h2>'+title+'</h2><span class="spacer"></span>'
-    +'<button class="btn small" data-act="new-party" data-kind="'+kind+'">+ Cadastrar</button></div>'
-    +(list.length?'<div class="list">'+list.map(p=>'<div class="item"><div class="main"><div class="desc">'+esc(p.name)+'</div><div class="meta">'+esc(p.contact||"")+(p.note?" · "+esc(p.note):"")+'</div></div>'
-      +'<button class="btn danger small" data-act="del-party" data-kind="'+kind+'" data-id="'+p.id+'">Excluir</button></div>').join("")+'</div>'
-      :'<div class="empty">Nenhum cadastro ainda.<div style="height:12px"></div><button class="btn small" data-act="new-party" data-kind="'+kind+'">Cadastrar '+(kind==="clients"?"cliente":"fornecedor")+'</button></div>');
+/* ---------- clientes e fornecedores ---------- */
+function partyMeta(kind){
+  return kind==="clients"
+    ?{title:"Clientes",one:"cliente",type:"receita",openLabel:"A receber",doneLabel:"Já recebido",
+      newEntry:"Nova conta a receber",emptyTitle:"Nenhum cliente ainda.",
+      emptyText:"Cadastre quem compra de você para acompanhar quanto cada um ainda te deve, o que já pagou e o que está atrasado. Só o nome basta — contato é opcional e fica só neste aparelho."}
+    :{title:"Fornecedores",one:"fornecedor",type:"despesa",openLabel:"A pagar",doneLabel:"Já pago",
+      newEntry:"Nova conta a pagar",emptyTitle:"Nenhum fornecedor ainda.",
+      emptyText:"Cadastre de quem você compra para acompanhar quanto ainda deve, o que já pagou e os boletos de cada um. Só o nome basta — contato é opcional e fica só neste aparelho."};
+}
+function partyEntries(kind,party){
+  const m=partyMeta(kind);
+  return S.entries.filter(e=>e.area==="negocio"&&e.type===m.type
+    &&(e.partyId===party.id||(!e.partyId&&normName(e.party)===normName(party.name))));
+}
+function partyBoletos(party){
+  return S.boletos.filter(b=>b.supplierId===party.id
+    ||(!b.supplierId&&normName(b.supplier)===normName(party.name)));
+}
+function partyStats(kind,party){
+  const list=partyEntries(kind,party);
+  const pend=list.filter(e=>e.status==="pendente").sort((a,b)=>a.date.localeCompare(b.date));
+  const done=list.filter(e=>e.status==="pago").sort((a,b)=>b.date.localeCompare(a.date));
+  const late=pend.filter(e=>daysUntil(e.date)<0);
+  return{list,pend,done,late,pendTotal:sum(pend),doneTotal:sum(done),lateTotal:sum(late),
+    nextDue:pend.length?pend[0].date:""};
+}
+function partyEntryItem(e,kind){
+  const late=e.status==="pendente"&&daysUntil(e.date)<0;
+  const stLabel=late?"atrasado":e.status==="pago"?(kind==="clients"?"recebido":"pago"):"pendente";
+  const d=daysUntil(e.date);
+  const when=e.status==="pago"?"":late?" · "+Math.abs(d)+" dia(s) atrasado":d===0?" · vence hoje":" · vence em "+d+" dia(s)";
+  return '<div class="item"><div class="main"><div class="desc">'+esc(e.desc)
+    +(e.installment?' <span class="badge">'+e.installment.current+"/"+e.installment.total+'</span>':"")
+    +(e.recurring?' <span class="badge">🔁 recorrente</span>':"")+'</div>'
+    +'<div class="meta">'+(e.status==="pendente"?"Vencimento ":"")+fmtDate(e.date)+when+' · '+esc(e.category)+'</div></div>'
+    +'<span class="badge '+(late?"atrasado":e.status)+'">'+stLabel+'</span>'
+    +'<div class="val '+(e.type==="receita"?"pos":"neg")+'">'+(e.type==="receita"?"+":"−")+" "+fmt(e.amount)+'</div>'
+    +'<button class="btn ghost small" data-act="toggle-entry" data-id="'+e.id+'">'
+    +(e.status==="pago"?"Reabrir":kind==="clients"?"Marcar recebida":"Marcar paga")+'</button>'
+    +'<button class="btn ghost small" data-act="edit-entry" data-id="'+e.id+'">Editar</button>'
+    +'<button class="btn danger small" data-act="del-entry" data-id="'+e.id+'">Excluir</button></div>';
+}
+function partyListItem(kind,party){
+  const m=partyMeta(kind),st=partyStats(kind,party);
+  const bols=kind==="suppliers"?partyBoletos(party).filter(b=>b.status!=="pago"):[];
+  return '<div class="item"><div class="main">'
+    +'<button class="party-open" data-act="open-party" data-kind="'+kind+'" data-id="'+party.id+'" aria-label="Abrir '+esc(party.name)+'">'
+    +'<span class="desc">'+esc(party.name)+'</span>'
+    +((party.contact||party.note)?'<span class="meta" style="display:block">'+esc(party.contact||"")+(party.note?(party.contact?" · ":"")+esc(party.note):"")+'</span>':"")
+    +'</button>'
+    +'<div class="party-totals">'
+    +'<span class="pt">'+m.openLabel+': <b class="'+(st.pendTotal?"warn":"")+'">'+fmt(st.pendTotal)+'</b></span>'
+    +'<span class="pt">'+m.doneLabel+': <b class="pos">'+fmt(st.doneTotal)+'</b></span>'
+    +'<span class="pt">'+st.list.length+' conta'+(st.list.length===1?"":"s")+'</span>'
+    +(st.late.length?'<span class="badge atrasado">'+st.late.length+' atrasada'+(st.late.length===1?"":"s")+' · '+fmt(st.lateTotal)+'</span>':"")
+    +(st.nextDue&&!st.late.length?'<span class="badge pendente">próximo vencimento '+fmtDate(st.nextDue)+'</span>':"")
+    +(bols.length?'<span class="badge">🧾 '+bols.length+' boleto'+(bols.length===1?"":"s")+' em aberto · '+fmt(sum(bols))+'</span>':"")
+    +'</div>'
+    +'<div class="party-actions">'
+    +'<button class="btn small" data-act="open-party" data-kind="'+kind+'" data-id="'+party.id+'">Ver contas</button>'
+    +'<button class="btn ghost small" data-act="new-party-entry" data-kind="'+kind+'" data-id="'+party.id+'">+ '+m.newEntry.replace("Nova ","")+'</button>'
+    +'<button class="btn ghost small" data-act="edit-party" data-kind="'+kind+'" data-id="'+party.id+'">Editar</button>'
+    +'<button class="btn danger small" data-act="del-party" data-kind="'+kind+'" data-id="'+party.id+'">Excluir</button>'
+    +'</div></div></div>';
+}
+function partyDetailHTML(kind,party){
+  const m=partyMeta(kind),st=partyStats(kind,party);
+  let h='<div class="card" style="margin-bottom:14px"><h3>'+esc(party.name)+'</h3>'
+    +((party.contact||party.note)?'<div class="sub">'+esc(party.contact||"")+(party.note?(party.contact?" · ":"")+esc(party.note):"")+'</div>':"")
+    +'<div class="party-actions">'
+    +'<button class="btn small" data-act="new-party-entry" data-kind="'+kind+'" data-id="'+party.id+'">+ '+m.newEntry+'</button>'
+    +'<button class="btn ghost small" data-act="edit-party" data-kind="'+kind+'" data-id="'+party.id+'">Editar cadastro</button>'
+    +'<button class="btn danger small" data-act="del-party" data-kind="'+kind+'" data-id="'+party.id+'">Excluir</button>'
+    +'</div></div>'
+    +'<div class="grid">'
+    +statCard(m.openLabel+" (pendente)",fmt(st.pendTotal),st.pendTotal?"warn":"pos")
+    +statCard(m.doneLabel,fmt(st.doneTotal),"pos")
+    +statCard("Contas",st.list.length+" ("+st.pend.length+" pendente"+(st.pend.length===1?"":"s")+")","")
+    +(st.late.length?statCard("Atrasado",fmt(st.lateTotal),"neg")
+      :statCard("Próximo vencimento",st.nextDue?fmtDate(st.nextDue):"—",""))
+    +'</div>';
+  if(!st.list.length){
+    h+='<div class="empty">Nenhuma conta '+(kind==="clients"?"a receber deste cliente":"a pagar deste fornecedor")+' ainda.'
+      +'<div style="height:12px"></div><button class="btn small" data-act="new-party-entry" data-kind="'+kind+'" data-id="'+party.id+'">+ '+m.newEntry+'</button></div>';
+  }else{
+    if(st.pend.length)h+='<div class="section"><h2>Pendentes</h2><span class="badge">'+fmt(st.pendTotal)+'</span></div>'
+      +'<div class="list">'+st.pend.map(e=>partyEntryItem(e,kind)).join("")+'</div>';
+    if(st.done.length)h+='<div class="section"><h2>'+(kind==="clients"?"Recebidas":"Pagas")+'</h2><span class="badge">'+fmt(st.doneTotal)+'</span></div>'
+      +'<div class="list">'+st.done.map(e=>partyEntryItem(e,kind)).join("")+'</div>';
+  }
+  if(kind==="suppliers"){
+    const bols=partyBoletos(party).slice().sort((a,b)=>a.due.localeCompare(b.due));
+    const open=bols.filter(b=>b.status!=="pago");
+    if(bols.length)h+='<div class="section"><h2>🧾 Boletos deste fornecedor</h2>'
+      +(open.length?'<span class="badge">'+open.length+' em aberto · '+fmt(sum(open))+'</span>':"")+'</div>'
+      +'<div class="list">'+bols.map(boletoItem).join("")+'</div>'
+      +'<div class="notice">Os boletos são acompanhados à parte das contas a pagar acima, para não contar o mesmo valor duas vezes.</div>';
+  }
+  return h;
+}
+function partyPageHTML(kind,partyId){
+  const m=partyMeta(kind),list=S[kind];
+  if(partyId){
+    const party=list.find(x=>x.id===partyId);
+    if(party)return partyDetailHTML(kind,party);
+    return '<div class="empty">Este cadastro não existe mais.<div style="height:12px"></div>'
+      +'<button class="btn small" data-act="open-page" data-v="'+(kind==="clients"?"clientes":"fornecedores")+'">Voltar para '+m.title+'</button></div>';
+  }
+  const q=partyFilter[kind].trim().toLowerCase();
+  const rows=list.map(p=>({p,st:partyStats(kind,p)}))
+    .filter(x=>!q||(x.p.name+" "+(x.p.contact||"")+" "+(x.p.note||"")).toLowerCase().includes(q))
+    .sort((a,b)=>b.st.pendTotal-a.st.pendTotal||a.p.name.localeCompare(b.p.name,"pt-BR"));
+  const allPend=rows.reduce((a,x)=>a+x.st.pendTotal,0);
+  const allDone=rows.reduce((a,x)=>a+x.st.doneTotal,0);
+  const allLate=rows.reduce((a,x)=>a+x.st.late.length,0);
+  let h='<div class="section"><h2>'+m.title+'</h2><span class="spacer"></span>'
+    +'<button class="btn small" data-act="new-party" data-kind="'+kind+'">+ Cadastrar '+m.one+'</button></div>';
+  if(!list.length){
+    return h+'<div class="empty"><b>'+m.emptyTitle+'</b><div style="margin:8px 0 14px">'+m.emptyText+'</div>'
+      +'<button class="btn small" data-act="new-party" data-kind="'+kind+'">Cadastrar '+m.one+'</button></div>';
+  }
+  h+='<div class="grid">'
+    +statCard(m.openLabel+" (todos)",fmt(allPend),allPend?"warn":"pos")
+    +statCard(m.doneLabel+" (todos)",fmt(allDone),"pos")
+    +statCard(m.title,String(list.length),"")
+    +statCard("Contas atrasadas",String(allLate),allLate?"neg":"pos")
+    +'</div>'
+    +'<div class="filters"><input id="party-q" data-kind="'+kind+'" placeholder="Buscar '+m.one+' pelo nome…" value="'+esc(partyFilter[kind])+'"></div>';
+  h+=rows.length?'<div class="list">'+rows.map(x=>partyListItem(kind,x.p)).join("")+'</div>'
+    :'<div class="empty">Nenhum '+m.one+' encontrado para “'+esc(partyFilter[kind])+'”.</div>';
+  return h;
 }
 
 /* ---------- MEI: DAS, declaração anual e limite ---------- */
@@ -1045,8 +1225,8 @@ function addHTML(){
   +'<button data-act="new-debt"><span>📉</span>Dívida<small>Empréstimo ou financiamento</small></button>'
   +(biz&&S.settings.showMei?'<button data-act="open-page" data-v="mei"><span>🧾</span>MEI — DAS e declaração<small>Vencimentos e prazos</small></button>':"")
   +(biz?
-        +'<button data-act="new-party" data-kind="clients"><span>👤</span>Cliente<small>Cadastro rápido</small></button>'
-        +'<button data-act="new-party" data-kind="suppliers"><span>🏭</span>Fornecedor<small>Cadastro rápido</small></button>':"")
+        +'<button data-act="new-party" data-kind="clients"><span>👤</span>Cliente<small>Quem te deve</small></button>'
+        +'<button data-act="new-party" data-kind="suppliers"><span>🏭</span>Fornecedor<small>Quem você paga</small></button>':"")
   +'<button data-act="new-category"><span>🏷️</span>Categoria<small>Água, luz, internet…</small></button>'
   +'<button data-act="backup"><span>💾</span>Backup<small>Exportar / importar dados</small></button>'
   +'<button data-act="open-page" data-v="avaliacao"><span>⭐</span>Avaliar o app<small>Estrelas e comentário</small></button>'
@@ -1059,12 +1239,14 @@ function field(label,inner){return '<label>'+label+'</label>'+inner}
 function catOptions(sel){return S.categories.map(c=>'<option'+(c===sel?" selected":"")+'>'+esc(c)+'</option>').join("")}
 function partyOptions(area,type){
   const list=area==="negocio"?(type==="receita"?S.clients:S.suppliers):[];
-  return list.length?'<option value="">— nenhum —</option>'+list.map(p=>'<option>'+esc(p.name)+'</option>').join(""):"";
+  return '<option value="">— nenhum —</option>'+list.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join("");
 }
-function entryForm(existing,type){
-  const e=existing||{type:type||"despesa",desc:"",amount:"",category:S.categories[0],date:todayISO(),status:"pago",party:""};
+function entryForm(existing,type,presetParty){
+  const e=existing||{type:type||"despesa",desc:"",amount:"",category:S.categories[0],date:todayISO(),
+    status:presetParty?"pendente":"pago",party:presetParty?presetParty.name:"",partyId:presetParty?presetParty.id:""};
   const biz=S.area==="negocio";
-  openModal('<h2>'+(existing?"Editar":e.type==="receita"?(biz?"Nova conta a receber":"Nova receita"):(biz?"Nova conta a pagar":"Nova despesa"))+'</h2>'
+  openModal('<h2>'+(existing?"Editar":e.type==="receita"?(biz?"Nova conta a receber":"Nova receita"):(biz?"Nova conta a pagar":"Nova despesa"))
+    +(presetParty?" — "+esc(presetParty.name):"")+'</h2>'
   +'<div class="sub">Área: '+(biz?"Meu Negócio":"Minhas Finanças")+'</div><form id="entry-form">'
   +field("Descrição",'<input id="f-desc" required value="'+esc(e.desc)+'" placeholder="Ex.: Conta de luz">')
   +field("Valor (R$)",'<input id="f-amount" type="number" inputmode="decimal" step="0.01" min="0.01" required value="'+esc(e.amount)+'">')
@@ -1076,11 +1258,21 @@ function entryForm(existing,type){
     +field("Parcelado em quantas vezes? (1 = à vista)",'<input id="f-parcels" type="number" min="1" max="120" value="1">')
     +'<div class="sub">Se parcelar, o valor acima é o total e as parcelas caem mês a mês como pendentes.</div>')
   +'<div class="actions"><button type="button" class="btn ghost" data-act="close-modal">Cancelar</button><button class="btn">Salvar</button></div></form>');
-  if(biz&&e.party)$("#f-party").value=e.party;
+  if(biz){
+    const sel=$("#f-party");
+    let selId=e.partyId||"";
+    if(!selId&&e.party){
+      const hit=(e.type==="receita"?S.clients:S.suppliers).find(x=>normName(x.name)===normName(e.party));
+      if(hit)selId=hit.id;
+    }
+    sel.value=selId;
+  }
   $("#entry-form").onsubmit=ev=>{ev.preventDefault();
+    const partyId=biz?$("#f-party").value:"";
+    const partyObj=partyId?(e.type==="receita"?S.clients:S.suppliers).find(x=>x.id===partyId):null;
     const base={area:S.area,type:e.type,desc:$("#f-desc").value.trim(),amount:parseFloat($("#f-amount").value),
       category:$("#f-cat").value,date:$("#f-date").value,status:$("#f-status").value,
-      party:biz?$("#f-party").value:""};
+      party:partyObj?partyObj.name:"",partyId:partyObj?partyObj.id:""};
     if(!base.desc||!(base.amount>0)||!base.date){toast("Preencha descrição, valor e data.");return}
     if(existing){Object.assign(existing,base)}
     else{
@@ -1142,17 +1334,60 @@ function debtForm(){
     save();closeModal();openPage("dividas");toast("Dívida cadastrada.");
   };
 }
-function partyForm(kind){
-  const label=kind==="clients"?"cliente":"fornecedor";
-  openModal('<h2>Cadastrar '+label+'</h2><form id="party-form">'
-  +field("Nome",'<input id="pa-name" required>')
-  +field("Contato (telefone/e-mail, opcional)",'<input id="pa-contact">')
-  +field("Observação (opcional)",'<input id="pa-note">')
+function partyForm(kind,existing){
+  const m=partyMeta(kind);
+  const p=existing||{name:"",contact:"",note:""};
+  openModal('<h2>'+(existing?"Editar ":"Cadastrar ")+m.one+'</h2>'
+  +'<div class="sub">Só o nome é necessário. Contato e observação são opcionais, ficam só neste aparelho e o app não pede documento.</div>'
+  +'<form id="party-form">'
+  +field("Nome",'<input id="pa-name" required value="'+esc(p.name)+'" placeholder="Ex.: '+(kind==="clients"?"Maria da padaria":"Distribuidora de bebidas")+'">')
+  +field("Contato (opcional)",'<input id="pa-contact" value="'+esc(p.contact||"")+'" placeholder="Só se você quiser anotar">')
+  +field("Observação (opcional)",'<input id="pa-note" value="'+esc(p.note||"")+'">')
   +'<div class="actions"><button type="button" class="btn ghost" data-act="close-modal">Cancelar</button><button class="btn">Salvar</button></div></form>');
+  bindModalActions();
   $("#party-form").onsubmit=ev=>{ev.preventDefault();
-    S[kind].push({id:uid(),name:$("#pa-name").value.trim(),contact:$("#pa-contact").value.trim(),note:$("#pa-note").value.trim()});
-    save();closeModal();openPage(kind==="clients"?"clientes":"fornecedores");toast("Cadastro salvo.");
+    const name=$("#pa-name").value.trim();
+    if(!name){toast("Informe o nome.");return}
+    const dup=S[kind].some(x=>x.id!==(existing&&existing.id)&&normName(x.name)===normName(name));
+    if(dup){toast("Já existe um "+m.one+" com esse nome.");return}
+    if(existing){
+      const oldName=existing.name;
+      existing.name=name;
+      existing.contact=$("#pa-contact").value.trim();
+      existing.note=$("#pa-note").value.trim();
+      if(oldName!==name){
+        for(const e of S.entries)if(e.partyId===existing.id)e.party=name;
+        if(kind==="suppliers")for(const b of S.boletos)if(b.supplierId===existing.id)b.supplier=name;
+      }
+      save();closeModal();render();toast("Cadastro atualizado.");
+    }else{
+      S[kind].push({id:uid(),name,contact:$("#pa-contact").value.trim(),note:$("#pa-note").value.trim()});
+      save();closeModal();openPage(kind==="clients"?"clientes":"fornecedores");toast("Cadastro salvo.");
+    }
   };
+}
+function deletePartyModal(kind,id){
+  const m=partyMeta(kind),party=S[kind].find(x=>x.id===id);
+  if(!party)return;
+  const st=partyStats(kind,party);
+  const bols=kind==="suppliers"?partyBoletos(party):[];
+  const linked=st.list.length+bols.length;
+  let h='<h2>Excluir '+m.one+' '+esc(party.name)+'?</h2>';
+  if(!linked){
+    h+='<div class="sub">Não há contas vinculadas a este cadastro.</div>'
+      +'<div class="actions"><button class="btn ghost" data-act="close-modal">Cancelar</button>'
+      +'<button class="btn danger-solid" data-act="del-party-keep" data-kind="'+kind+'" data-id="'+id+'">Excluir cadastro</button></div>';
+  }else{
+    h+='<div class="sub">Este cadastro tem <b>'+st.list.length+' conta'+(st.list.length===1?"":"s")+'</b> vinculada'+(st.list.length===1?"":"s")
+      +(st.pend.length?' ('+fmt(st.pendTotal)+' ainda '+(kind==="clients"?"a receber":"a pagar")+')':"")
+      +(bols.length?' e <b>'+bols.length+' boleto'+(bols.length===1?"":"s")+'</b>':"")+'.</div>'
+      +'<div class="notice"><b>Manter os lançamentos</b> apaga só o cadastro: as contas continuam no histórico do Meu Negócio com o nome '+esc(party.name)+'.<br>'
+      +'<b>Excluir tudo</b> apaga o cadastro <b>e</b> as contas vinculadas'+(bols.length?" e os boletos":"")+' — não dá pra desfazer.</div>'
+      +'<div class="actions"><button class="btn ghost" data-act="close-modal">Cancelar</button></div>'
+      +'<div class="actions"><button class="btn navy" data-act="del-party-keep" data-kind="'+kind+'" data-id="'+id+'">Excluir só o cadastro</button></div>'
+      +'<div class="actions"><button class="btn danger-solid" data-act="del-party-all" data-kind="'+kind+'" data-id="'+id+'">Excluir cadastro e contas</button></div>';
+  }
+  openModal(h);bindModalActions();
 }
 /* ---------- boletos ---------- */
 function boletoForm(prefill){
@@ -1177,9 +1412,9 @@ function boletoForm(prefill){
       +'<div class="actions"><button class="btn ghost" data-act="back-boleto">Voltar e corrigir</button><button class="btn" data-act="confirm-boleto">Confirmar e salvar</button></div>');
     document.querySelector('[data-act="back-boleto"]').onclick=()=>boletoForm(data);
     document.querySelector('[data-act="confirm-boleto"]').onclick=()=>{
-      S.boletos.push({id:uid(),...data,status:"pendente",paidDate:null});
-      if(data.supplier&&!S.suppliers.some(s=>s.name.toLowerCase()===data.supplier.toLowerCase()))
-        S.suppliers.push({id:uid(),name:data.supplier,contact:"",note:"Cadastrado pelo boleto"});
+      let sup=S.suppliers.find(s=>normName(s.name)===normName(data.supplier));
+      if(data.supplier&&!sup){sup={id:uid(),name:data.supplier,contact:"",note:"Cadastrado pelo boleto"};S.suppliers.push(sup)}
+      S.boletos.push({id:uid(),...data,supplierId:sup?sup.id:"",status:"pendente",paidDate:null});
       save();closeModal();openPage("boletos");toast("Boleto salvo.");
     };
   };
@@ -1422,6 +1657,7 @@ function bindCommon(){
   const bs=$("#bf-status");if(bs)bs.onchange=()=>{boletoFilter.status=bs.value;render()};
   const bo=$("#bf-sort");if(bo)bo.onchange=()=>{boletoFilter.sort=bo.value;render()};
   const bl=$("#bf-late");if(bl)bl.onchange=()=>{boletoFilter.onlyLate=bl.checked;render()};
+  const pq=$("#party-q");if(pq)pq.oninput=()=>{partyFilter[pq.dataset.kind]=pq.value;const pos=pq.selectionStart;render();const n=$("#party-q");if(n){n.focus();n.setSelectionRange(pos,pos)}};
   const rf=$("#review-form");if(rf)rf.onsubmit=ev=>{ev.preventDefault();
     if(!reviewStars){toast("Toque nas estrelas para dar a nota.");return}
     saveReview(reviewStars,$("#rv-comment").value);
@@ -1467,7 +1703,7 @@ function handleAction(el){
   const act=el.dataset.act,id=el.dataset.id;
   if(act==="nav"){
     const v=el.dataset.v;
-    if(v==="inicio"){if(cur().name==="page"){stack.pop();syncHash(true);render()}}
+    if(v==="inicio"){if(cur().name==="page"){stack=stack.slice(0,2);syncHash(true);render()}}
     else openPage(v);
   }
   else if(act==="open-page")openPage(el.dataset.v);
@@ -1480,7 +1716,8 @@ function handleAction(el){
   else if(act==="close-modal"||act==="close-modal-bg"){if(act==="close-modal"||el.classList.contains("modal-bg"))closeModal()}
   else if(act==="new-entry")entryForm(null,el.dataset.type);
   else if(act==="edit-entry")entryForm(S.entries.find(e=>e.id===id));
-  else if(act==="toggle-entry"){const e=S.entries.find(x=>x.id===id);if(e){e.status=e.status==="pago"?"pendente":"pago";save();render();toast(e.status==="pago"?"Marcado como pago.":"Reaberto como pendente.")}}
+  else if(act==="toggle-entry"){const e=S.entries.find(x=>x.id===id);if(e){e.status=e.status==="pago"?"pendente":"pago";save();render();
+    toast(e.status!=="pago"?"Reaberto como pendente.":e.type==="receita"&&e.area==="negocio"?"Marcado como recebido.":"Marcado como pago.")}}
   else if(act==="del-entry"){if(confirm("Excluir este lançamento?")){S.entries=S.entries.filter(e=>e.id!==id);save();render();toast("Lançamento excluído.")}}
   else if(act==="del-all-entries")deleteAllEntriesModal();
   else if(act==="del-all-entries-confirm"){
@@ -1502,7 +1739,32 @@ function handleAction(el){
   else if(act==="pay-boleto"){const b=S.boletos.find(x=>x.id===id);if(b){b.status="pago";b.paidDate=todayISO();save();closeModal();render();toast("Boleto marcado como pago.")}}
   else if(act==="del-boleto"){if(confirm("Excluir este boleto?")){S.boletos=S.boletos.filter(b=>b.id!==id);save();render();toast("Boleto excluído.")}}
   else if(act==="new-party")partyForm(el.dataset.kind);
-  else if(act==="del-party"){if(confirm("Excluir este cadastro?")){S[el.dataset.kind]=S[el.dataset.kind].filter(p=>p.id!==id);save();render()}}
+  else if(act==="open-party")openParty(el.dataset.kind,id);
+  else if(act==="edit-party")partyForm(el.dataset.kind,S[el.dataset.kind].find(p=>p.id===id));
+  else if(act==="new-party-entry"){
+    const kind=el.dataset.kind,party=S[kind].find(p=>p.id===id);
+    if(party){S.area="negocio";entryForm(null,partyMeta(kind).type,party)}
+  }
+  else if(act==="del-party")deletePartyModal(el.dataset.kind,id);
+  else if(act==="del-party-keep"||act==="del-party-all"){
+    const kind=el.dataset.kind,party=S[kind].find(p=>p.id===id);
+    if(!party){closeModal();return}
+    if(act==="del-party-all"){
+      const ids=new Set(partyEntries(kind,party).map(e=>e.id));
+      S.entries=S.entries.filter(e=>!ids.has(e.id));
+      if(kind==="suppliers"){
+        const bids=new Set(partyBoletos(party).map(b=>b.id));
+        S.boletos=S.boletos.filter(b=>!bids.has(b.id));
+      }
+    }else{
+      for(const e of partyEntries(kind,party))e.partyId="";
+      if(kind==="suppliers")for(const b of partyBoletos(party))b.supplierId="";
+    }
+    S[kind]=S[kind].filter(p=>p.id!==id);
+    if(cur().name==="page"&&cur().partyId===id)stack.pop();
+    save();closeModal();syncHash(true);render();
+    toast(act==="del-party-all"?"Cadastro e contas excluídos.":"Cadastro excluído. Os lançamentos continuam no histórico.");
+  }
   else if(act==="toggle-das"){const y=parseInt(el.dataset.y),m=parseInt(el.dataset.m),k=dasKey(y,m);
     const r={...dasRecord(y,m)};r.status=r.status==="pago"?"pendente":"pago";
     r.paidDate=r.status==="pago"?todayISO():null;S.mei.das[k]=r;save();render();

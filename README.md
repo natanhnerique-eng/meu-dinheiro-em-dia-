@@ -78,7 +78,17 @@ tela inicial do celular.
 
 ### Meu Negócio (pessoa jurídica)
 - **Contas a pagar e a receber**, com controle de pagamentos (pago/pendente).
-- Cadastro de **fornecedores** e **clientes**.
+- **Clientes**: lista com busca e resumo (total a receber, já recebido,
+  contas atrasadas); cada cliente mostra quanto ainda deve, quanto já
+  pagou e quantas contas tem. Abrir o cliente mostra as contas a receber
+  pendentes (com vencimento/atraso) e recebidas, com botão de **nova conta
+  a receber já vinculada**, marcar como recebida, editar e excluir
+  (excluir avisa das contas vinculadas e deixa manter os lançamentos no
+  histórico). Só o nome é necessário — contato é opcional, sem documento.
+- **Fornecedores**: o mesmo, espelhado para contas a pagar, incluindo os
+  **boletos daquele fornecedor** na tela dele (acompanhados à parte para
+  não contar o mesmo valor duas vezes). Lançamentos e boletos antigos são
+  vinculados ao cadastro pelo nome automaticamente, sem apagar nada.
 - **Relatórios financeiros** simples: abertos a receber/pagar, boletos
   atrasados e maiores despesas do mês por categoria.
 - **Histórico de movimentações empresariais** separado do pessoal.
