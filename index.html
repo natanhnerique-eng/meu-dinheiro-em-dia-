@@ -505,7 +505,14 @@ function routeHash(){return stack.map((x,i)=>{
 }).filter(Boolean).join("/")}
 function syncHash(replace){const h="#/"+routeHash();try{replace?history.replaceState(null,"",h):history.pushState(null,"",h)}catch(e){}}
 function openArea(area){S.area=area;save();stack=[{name:"home"},{name:"area"}];syncHash();render()}
-function openPage(page){if(cur().name==="page"&&cur().page===page)return;
+function openPage(page){
+  if(cur().name==="page"&&cur().page===page){
+    /* Já está nesta página (ex.: salvou um cliente estando na lista):
+       redesenha para o cadastro novo aparecer na hora. Se estava no
+       detalhe (partyId), volta para a lista. */
+    if(cur().partyId){stack.pop();syncHash(true)}
+    render();return;
+  }
   if(cur().name==="home"&&page!=="avaliacao"&&page!=="admin")stack.push({name:"area"});
   if(cur().name==="page"){stack[stack.length-1]={name:"page",page};syncHash(true)}
   else{stack.push({name:"page",page});syncHash()}
@@ -1362,6 +1369,7 @@ function partyForm(kind,existing){
       save();closeModal();render();toast("Cadastro atualizado.");
     }else{
       S[kind].push({id:uid(),name,contact:$("#pa-contact").value.trim(),note:$("#pa-note").value.trim()});
+      partyFilter[kind]=""; /* limpa a busca p/ o cadastro novo não ficar escondido no filtro */
       save();closeModal();openPage(kind==="clients"?"clientes":"fornecedores");toast("Cadastro salvo.");
     }
   };
