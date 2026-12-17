@@ -110,6 +110,33 @@ no computador, direto pelo navegador.
   situação e ordenação (vencimento/valor/fornecedor), filtro
   **"Ver somente atrasados"** e **histórico de boletos pagos**.
 
+### Avaliação do app (feedback)
+- Página **Avaliar o app** (tela inicial, opções da área e botão Adicionar),
+  com **1 a 5 estrelas** tocáveis, comentário livre e nome opcional; um
+  convite discreto aparece depois de algum uso (dá para dispensar).
+- A avaliação **fica salva só no aparelho de quem avaliou**, com data, e
+  aparece na área do administrador **daquele aparelho**, com a média de
+  estrelas. Há botão **Copiar avaliação** para a pessoa compartilhar o texto
+  por conta própria, se quiser. **Nada é enviado automaticamente** para
+  ninguém — receber avaliações de outros aparelhos exige servidor/conta
+  online (próximo passo).
+
+### Área do administrador (modo adm local)
+- Acesso discreto na tela inicial (**Área do administrador**), protegido por
+  um **PIN próprio** criado na primeira vez e guardado só neste aparelho
+  (hash local; sem recuperação por e-mail). Sair do app bloqueia o adm.
+- Dentro: **estatísticas do aparelho** (lançamentos por área, cartões,
+  dívidas, boletos, clientes/fornecedores, MEI configurado ou não,
+  avaliações e média), **avaliações salvas** (com excluir), ligar/desligar
+  funções simples (mostrar/ocultar a área MEI, convite de avaliação, tema
+  padrão), **exportar/importar backup**, trocar o PIN e **limpar dados de
+  teste** com confirmação forte (digitar LIMPAR) — por padrão mantém login,
+  PIN do adm e avaliações; apagar cada um deles é opção separada.
+- **Limite importante:** é um adm **local**. Controlar usuários de verdade
+  (ver quem usa, liberar/bloquear pessoas, assinaturas/monetização) exige
+  **conta online/servidor** — próximo passo documentado abaixo, ainda não
+  implementado.
+
 ### Compatibilidade
 - Lê os dados da versão anterior (`mded_entries_v1` / `mded_theme_v1` no
   localStorage) e importa os lançamentos antigos automaticamente, uma vez.
@@ -141,6 +168,9 @@ Estes itens fazem parte do plano, mas **não estão prontos** nesta versão:
       entre aparelhos — hoje o login e os dados são só locais.
 - [ ] Permitir que outras pessoas usem o sistema com seus próprios dados
       (depende do item acima).
+- [ ] Adm de verdade no servidor (controlar usuários, liberar/bloquear,
+      assinaturas) e **receber as avaliações/feedbacks de todos os
+      aparelhos** num painel só — hoje o adm e as avaliações são locais.
 - [ ] Notificações push de vencimento (hoje os alertas aparecem ao abrir o app).
 - [ ] Leitura automática de valor/vencimento a partir do código de barras
       (hoje o escaneamento lê o código; valor e vencimento você confirma).

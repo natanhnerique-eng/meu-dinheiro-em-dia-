@@ -122,6 +122,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .area-card .chev{position:absolute;right:20px;top:50%;transform:translateY(-50%);opacity:.85}
 .last-badge{display:inline-block;background:rgba(46,224,111,.18);color:#2ee06f;border:1px solid rgba(46,224,111,.45);padding:2px 10px;border-radius:99px;font-size:12px;font-weight:750;margin-bottom:10px}
 .choice-note{text-align:center;color:var(--muted);font-size:13px;margin:16px 8px 0}
+.stars{display:flex;gap:6px;margin:8px 0 2px}
+.stars button{font-size:40px;line-height:1;padding:6px 4px;color:var(--line);min-width:52px;min-height:56px;border-radius:14px}
+.stars button.on{color:#f5b301}
+.stars button:active{transform:scale(.94)}
+.star-show{color:#f5b301;font-size:17px;letter-spacing:2px;white-space:nowrap}
+.star-show .off{color:var(--line)}
 </style>
 </head>
 <body>
@@ -163,6 +169,7 @@ function load(){
   st.mei.startDate=/^\d{4}-\d{2}-\d{2}$/.test(st.mei.startDate||"")?st.mei.startDate:"";
   if(!st.mei.das||typeof st.mei.das!=="object")st.mei.das={};
   if(!st.mei.declarations||typeof st.mei.declarations!=="object")st.mei.declarations={};
+  ensureExtras(st);
   if(!st.legacyImported){
     try{const old=JSON.parse(localStorage.getItem(LEGACY)||"[]");
       if(Array.isArray(old))for(const e of old){
@@ -175,17 +182,63 @@ function load(){
   return st;
 }
 function save(){localStorage.setItem(KEY,JSON.stringify(S));localStorage.setItem(LEGACY_THEME,S.theme)}
+function ensureExtras(st){
+  if(!Array.isArray(st.reviews))st.reviews=[];
+  if(!st.admin||typeof st.admin!=="object")st.admin={};
+  if(typeof st.admin.pinHash!=="string")st.admin.pinHash="";
+  if(!st.settings||typeof st.settings!=="object")st.settings={};
+  if(typeof st.settings.showMei!=="boolean")st.settings.showMei=true;
+  if(typeof st.feedbackDismissed!=="boolean")st.feedbackDismissed=false;
+  return st;
+}
+/* ---------- avaliação (feedback) — fica só neste aparelho ---------- */
+let reviewStars=0,lastReviewId=null;
+function reviewsAvg(){if(!S.reviews.length)return 0;
+  return S.reviews.reduce((a,r)=>a+(Number(r.stars)||0),0)/S.reviews.length}
+function saveReview(stars,comment,name){
+  stars=Math.max(1,Math.min(5,parseInt(stars)||0));
+  const r={id:uid(),stars,comment:String(comment||"").trim(),
+    name:String(name||"").trim(),date:todayISO(),createdAt:new Date().toISOString()};
+  S.reviews.unshift(r);lastReviewId=r.id;save();return r;
+}
+function reviewText(r){
+  return "Avaliação do app Meu Dinheiro em Dia\n"
+    +"★".repeat(r.stars)+"☆".repeat(5-r.stars)+" ("+r.stars+"/5)"
+    +(r.name?"\nNome: "+r.name:"")
+    +(r.comment?"\nComentário: "+r.comment:"")
+    +"\nData: "+fmtDate(r.date);
+}
+function starsShow(n){return '<span class="star-show" aria-label="'+n+' de 5 estrelas">'
+  +"★".repeat(n)+'<span class="off">'+"★".repeat(5-n)+"</span></span>"}
+/* ---------- modo adm local (só neste aparelho, sem servidor) ---------- */
+const ADMIN_SESSION="mded_admin";
+function adminHasPin(){return !!S.admin.pinHash}
+function adminSetPin(pin){S.admin.pinHash=pinHash("adm:"+pin);save()}
+function adminPinOk(pin){return adminHasPin()&&pinHash("adm:"+pin)===S.admin.pinHash}
+function adminUnlocked(){return sessionStorage.getItem(ADMIN_SESSION)==="1"}
+function clearTestData(opts){
+  opts=opts||{};
+  const counts={entries:S.entries.length,cards:S.cards.length,debts:S.debts.length,
+    boletos:S.boletos.length,clients:S.clients.length,suppliers:S.suppliers.length};
+  S.entries=[];S.cards=[];S.cardPurchases=[];S.debts=[];S.boletos=[];
+  S.clients=[];S.suppliers=[];
+  S.mei={dasValue:0,limit:0,startDate:"",das:{},declarations:{}};
+  if(opts.reviews)S.reviews=[];
+  if(opts.login)S.user=null;
+  if(opts.adminPin){S.admin.pinHash="";sessionStorage.removeItem(ADMIN_SESSION)}
+  save();return counts;
+}
 let showEvolution=true, evoYear=new Date().getFullYear();
 /* Pilha de telas: escolha da área -> área aberta -> página interna.
    Valores (saldo/totais) só aparecem dentro da área/página aberta. */
 let stack=[{name:"home"}];
-const PAGE_TITLES={lancamentos:"Lançamentos",contas:"Contas",cartoes:"Cartões e bancos",boletos:"Boletos",dividas:"Dívidas",evolucao:"Evolução financeira",relatorios:"Relatórios",clientes:"Clientes",fornecedores:"Fornecedores",adicionar:"Adicionar",mei:"MEI — DAS e declaração"};
+const PAGE_TITLES={lancamentos:"Lançamentos",contas:"Contas",cartoes:"Cartões e bancos",boletos:"Boletos",dividas:"Dívidas",evolucao:"Evolução financeira",relatorios:"Relatórios",clientes:"Clientes",fornecedores:"Fornecedores",adicionar:"Adicionar",mei:"MEI — DAS e declaração",avaliacao:"Avaliar o app",admin:"Área do administrador"};
 function cur(){return stack[stack.length-1]}
 function routeHash(){return stack.map(x=>x.name==="home"?"":x.name==="area"?S.area:x.page).filter(Boolean).join("/")}
 function syncHash(replace){const h="#/"+routeHash();try{replace?history.replaceState(null,"",h):history.pushState(null,"",h)}catch(e){}}
 function openArea(area){S.area=area;save();stack=[{name:"home"},{name:"area"}];syncHash();render()}
 function openPage(page){if(cur().name==="page"&&cur().page===page)return;
-  if(cur().name==="home")stack.push({name:"area"});
+  if(cur().name==="home"&&page!=="avaliacao"&&page!=="admin")stack.push({name:"area"});
   if(cur().name==="page"){stack[stack.length-1]={name:"page",page};syncHash(true)}
   else{stack.push({name:"page",page});syncHash()}
   render()}
@@ -194,6 +247,7 @@ window.addEventListener("popstate",()=>{if(stack.length>1){stack.pop();render()}
 function restoreFromHash(){
   const parts=location.hash.replace(/^#\/?/,"").split("/").filter(Boolean);
   if(!parts.length)return;
+  if(parts[0]==="avaliacao"||parts[0]==="admin"){stack=[{name:"home"},{name:"page",page:parts[0]}];return}
   if(parts[0]==="pessoal"||parts[0]==="negocio"){S.area=parts[0];stack=[{name:"home"},{name:"area"}];
     if(parts[1]&&PAGE_TITLES[parts[1]])stack.push({name:"page",page:parts[1]});}
 }
@@ -228,7 +282,10 @@ const ICON_PATHS={
  back:'<path d="M15 5l-7 7 7 7"/>',
  plus:'<path d="M12 5v14M5 12h14"/>',
  report:'<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 17v-4M12.5 17V9M16 17v-6"/>',
- scan:'<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M7 8v8M11 8v8M14.5 8v8M17.5 8v8"/>'};
+ scan:'<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M7 8v8M11 8v8M14.5 8v8M17.5 8v8"/>',
+ star:'<path d="M12 3l2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8z"/>',
+ shield:'<path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="M9.5 12l2 2 3.5-4"/>',
+ chat:'<path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/>'};
 function ico(name){return '<svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true">'+(ICON_PATHS[name]||"")+'</svg>'}
 function optionCard(page,icon,title,desc,green){
   return '<button class="option-card" data-act="open-page" data-v="'+page+'">'
@@ -248,7 +305,7 @@ function render(){
     h+='<div class="screen'+(top?" enter":"")+'" data-depth="'+(i+1)+'">'
       +(scr.name==="area"?areaScreenHTML():pageScreenHTML(scr.page))+'</div>';
   });
-  if(stack.length>1)h+=bottomNavHTML();
+  if(stack.some(x=>x.name==="area"))h+=bottomNavHTML();
   $("#app").innerHTML=h;
   document.querySelectorAll(".screen").forEach((el,i)=>{if(scrolls[i]!=null)el.scrollTop=scrolls[i]});
   bindCommon();
@@ -284,7 +341,11 @@ function choiceHTML(){
     +card("pessoal","user","Minhas Finanças","Controle pessoal: receitas, despesas, cartões e dívidas.")
     +card("negocio","building","Meu Negócio","Controle empresarial: contas a pagar/receber, boletos, clientes e fornecedores.")
     +'</div>'
-    +'<p class="choice-note">Os valores ficam dentro de cada área — toque em uma para abrir.</p></div>';
+    +'<p class="choice-note">Os valores ficam dentro de cada área — toque em uma para abrir.</p>'
+    +'<div class="option-list" style="margin-top:18px">'
+    +optionCard("avaliacao","star","Avaliar o app","Estrelas e comentário para a gente melhorar",true)
+    +optionCard("admin","shield","Área do administrador","Controle local deste aparelho")
+    +'</div></div>';
 }
 function areaScreenHTML(){
   return pageHead(areaName(),S.area==="negocio"?"Controle empresarial":"Controle pessoal")
@@ -303,14 +364,18 @@ function pageScreenHTML(page){
   else if(page==="fornecedores")body=partyPageHTML("suppliers");
   else if(page==="adicionar")body=addHTML();
   else if(page==="mei")body=meiHTML();
-  return pageHead(PAGE_TITLES[page]||"Página",areaName())+'<div class="wrap">'+body+'</div>';
+  else if(page==="avaliacao")body=reviewHTML();
+  else if(page==="admin")body=adminHTML();
+  const sub=(page==="avaliacao"||page==="admin")?"Meu Dinheiro em Dia":areaName();
+  return pageHead(PAGE_TITLES[page]||"Página",sub)+'<div class="wrap">'+body+'</div>';
 }
 function contasMenuHTML(){
   const biz=S.area==="negocio";
   return '<div class="option-list">'
     +optionCard("cartoes","card","Cartões e bancos","Limite, fatura do mês e compras parceladas")
     +optionCard("boletos","receipt","Boletos","Fornecedores, vencimentos e alertas",true)
-    +(biz?optionCard("mei","receipt","MEI — DAS e declaração","Vencimentos do DAS e declaração anual",true)
+    +(biz&&S.settings.showMei?optionCard("mei","receipt","MEI — DAS e declaração","Vencimentos do DAS e declaração anual",true):"")
+    +(biz?
          +optionCard("clientes","users","Clientes","Cadastro de clientes")
          +optionCard("fornecedores","truck","Fornecedores","Cadastro de fornecedores",true):"")
     +'</div>';
@@ -371,7 +436,7 @@ function areaHomeHTML(){
     h+='<div class="section"><h2>Alertas de boletos</h2></div><div class="list">'
       +alerts.sort((a,b)=>a.due.localeCompare(b.due)).map(b=>boletoItem(b)).join("")+'</div>';
   }
-  if(biz){const ma=meiAlerts();
+  if(biz&&S.settings.showMei){const ma=meiAlerts();
     if(ma.length)h+='<div class="section"><h2>Alertas do MEI</h2><span class="spacer"></span><button class="btn ghost small" data-act="open-page" data-v="mei">Abrir MEI</button></div><div class="list">'
       +ma.map(x=>'<div class="item"><div class="main"><div class="desc">'+esc(x.title)+'</div><div class="meta">'+esc(x.meta)+'</div></div>'
       +'<span class="badge '+(x.late?"atrasado":"alerta")+'">'+esc(x.badge)+'</span></div>').join("")+'</div>';
@@ -383,11 +448,18 @@ function areaHomeHTML(){
     +optionCard("boletos","receipt","Boletos","Vencimentos, alertas e atrasados",true)
     +optionCard("dividas","trendDown","Dívidas","Empréstimos e financiamentos")
     +optionCard("evolucao","chart","Evolução financeira","Mês a mês, com filtro por ano",true)
-    +(biz?optionCard("mei","receipt","MEI — DAS e declaração","Vencimentos do DAS, declaração anual e limite",true)
+    +(biz&&S.settings.showMei?optionCard("mei","receipt","MEI — DAS e declaração","Vencimentos do DAS, declaração anual e limite",true):"")
+    +(biz?
          +optionCard("relatorios","report","Relatórios","Resumo financeiro do negócio")
          +optionCard("clientes","users","Clientes","Cadastro de clientes",true)
          +optionCard("fornecedores","truck","Fornecedores","Cadastro de fornecedores"):"")
+    +optionCard("avaliacao","star","Avaliar o app","Estrelas e comentário para a gente melhorar",true)
     +'</div>';
+  if(S.entries.length>=5&&!S.reviews.length&&!S.feedbackDismissed){
+    h+='<div class="notice" style="margin-top:4px">Está gostando do app? <b>Avalie com estrelas e um comentário</b> — ajuda a gente a melhorar.'
+      +'<div class="row" style="margin-top:10px"><button class="btn small" data-act="open-page" data-v="avaliacao">Avaliar agora</button>'
+      +'<button class="btn ghost small" data-act="feedback-dismiss">Agora não</button></div></div>';
+  }
   h+='<div class="section"><h2>Próximos vencimentos e pendências</h2><span class="spacer"></span><button class="btn ghost small" data-act="open-page" data-v="lancamentos">Ver lançamentos</button></div>';
   h+=pend.length?'<div class="list">'+pend.slice(0,6).map(e=>entryItem(e)).join("")+'</div>'
     :'<div class="empty">Nada pendente por aqui.</div>';
@@ -739,11 +811,13 @@ function addHTML(){
   +'<button data-act="scan-boleto"><span>📷</span>Escanear boleto<small>Código de barras pela câmera</small></button>'
   +'<button data-act="new-card"><span>💳</span>Cartão / banco<small>Só o nome do banco</small></button>'
   +'<button data-act="new-debt"><span>📉</span>Dívida<small>Empréstimo ou financiamento</small></button>'
-  +(biz?'<button data-act="open-page" data-v="mei"><span>🧾</span>MEI — DAS e declaração<small>Vencimentos e prazos</small></button>'
+  +(biz&&S.settings.showMei?'<button data-act="open-page" data-v="mei"><span>🧾</span>MEI — DAS e declaração<small>Vencimentos e prazos</small></button>':"")
+  +(biz?
         +'<button data-act="new-party" data-kind="clients"><span>👤</span>Cliente<small>Cadastro rápido</small></button>'
         +'<button data-act="new-party" data-kind="suppliers"><span>🏭</span>Fornecedor<small>Cadastro rápido</small></button>':"")
   +'<button data-act="new-category"><span>🏷️</span>Categoria<small>Água, luz, internet…</small></button>'
   +'<button data-act="backup"><span>💾</span>Backup<small>Exportar / importar dados</small></button>'
+  +'<button data-act="open-page" data-v="avaliacao"><span>⭐</span>Avaliar o app<small>Estrelas e comentário</small></button>'
   +'</div><div class="notice">Tudo fica salvo só neste aparelho. Faça backup de vez em quando, principalmente antes de trocar de celular.</div>';
 }
 /* ---------- modal genérico ---------- */
@@ -933,7 +1007,7 @@ function backupModal(){
     f.text().then(txt=>{try{const data=JSON.parse(txt);
       if(!data||!Array.isArray(data.entries))throw new Error("formato");
       if(!confirm("Substituir os dados atuais pelos do backup?"))return;
-      S={...S,...data};save();closeModal();render();toast("Backup importado.");
+      S=ensureExtras({...S,...data});save();closeModal();render();toast("Backup importado.");
     }catch(e){toast("Arquivo de backup inválido.")}});
   };
 }
@@ -945,6 +1019,123 @@ function categoryModal(){
   bindModalActions();
   $("#cat-form").onsubmit=ev=>{ev.preventDefault();const n=$("#cat-name").value.trim();
     if(n&&!S.categories.includes(n)){S.categories.push(n);save()}categoryModal();toast("Categoria adicionada.")};
+}
+/* ---------- avaliação do app ---------- */
+function reviewItem(r,admin){
+  return '<div class="item"><div class="main"><div class="desc">'+starsShow(r.stars)
+    +(r.name?' <span class="meta">'+esc(r.name)+'</span>':"")+'</div>'
+    +(r.comment?'<div style="margin-top:3px">'+esc(r.comment)+'</div>':"")
+    +'<div class="meta">'+fmtDate(r.date)+'</div></div>'
+    +'<button class="btn ghost small" data-act="review-copy" data-id="'+r.id+'">Copiar</button>'
+    +(admin?'<button class="btn danger small" data-act="admin-del-review" data-id="'+r.id+'">Excluir</button>':"")
+    +'</div>';
+}
+function reviewHTML(){
+  const last=S.reviews.find(r=>r.id===lastReviewId);
+  let h='<div class="section"><h2>⭐ O que você achou do app?</h2></div>'
+    +'<div class="notice" style="margin:0 0 14px">Sua avaliação <b>fica salva só neste aparelho</b>, por enquanto — '
+    +'ela aparece na área do administrador deste celular/computador. Para o criador receber avaliações de outros '
+    +'aparelhos, o app ainda precisa de servidor/conta online (próximo passo). Se quiser compartilhar por conta '
+    +'própria, use o botão <b>Copiar avaliação</b> depois de salvar.</div>';
+  if(last){
+    h+='<div class="card" style="margin-bottom:14px"><h3>Obrigado pela avaliação! 💚</h3>'
+      +'<div>'+starsShow(last.stars)+'</div>'
+      +(last.comment?'<div style="margin-top:6px">'+esc(last.comment)+'</div>':"")
+      +'<div class="sub" style="margin-top:6px">Salva neste aparelho em '+fmtDate(last.date)+'.</div>'
+      +'<div class="row" style="margin-top:13px">'
+      +'<button class="btn" data-act="review-copy" data-id="'+last.id+'">Copiar avaliação</button>'
+      +'<button class="btn ghost" data-act="review-new">Avaliar de novo</button></div></div>';
+  }else{
+    h+='<form id="review-form" class="card">'
+      +'<label style="margin-top:0">Sua nota</label>'
+      +'<div class="stars" role="radiogroup" aria-label="Nota de 1 a 5 estrelas">'
+      +[1,2,3,4,5].map(n=>'<button type="button" class="'+(n<=reviewStars?"on":"")+'" data-act="review-star" data-v="'+n+'" role="radio" aria-checked="'+(reviewStars===n)+'" aria-label="'+n+' estrela'+(n>1?"s":"")+'">★</button>').join("")
+      +'</div><div class="sub" id="review-stars-label">'+(reviewStars?reviewStars+" de 5 estrelas":"Toque nas estrelas para dar a nota")+'</div>'
+      +field("Comentário (o que gostou, o que melhorar…)",'<textarea id="rv-comment" rows="4" placeholder="Escreva aqui…"></textarea>')
+      +field("Seu nome (opcional)",'<input id="rv-name" autocomplete="name" placeholder="Ex.: Maria" value="'+esc(S.user?S.user.name:"")+'">')
+      +'<div style="height:14px"></div><button class="btn" style="width:100%">Salvar avaliação neste aparelho</button></form>';
+  }
+  if(S.reviews.length){
+    h+='<div class="section"><h2>Avaliações salvas neste aparelho</h2><span class="badge">média '
+      +reviewsAvg().toFixed(1).replace(".",",")+' ★ · '+S.reviews.length+'</span></div>'
+      +'<div class="list">'+S.reviews.map(r=>reviewItem(r,false)).join("")+'</div>';
+  }
+  return h;
+}
+/* ---------- área do administrador (local) ---------- */
+function adminHTML(){
+  if(!adminHasPin()){
+    return '<div class="card"><h3>🛡️ Criar o PIN do administrador</h3>'
+      +'<div class="sub">Esta área é um <b>controle local, só neste aparelho</b>: estatísticas, limpeza de dados de teste, '
+      +'funções ligadas/desligadas, backup e as avaliações salvas aqui. Ela <b>não controla outros usuários nem assinaturas</b> — '
+      +'isso exige conta online/servidor, que é um próximo passo do projeto.</div>'
+      +'<form id="admin-setup">'
+      +field("Crie um PIN de administrador (4 a 6 números)",'<input id="adm-pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" required placeholder="••••" autocomplete="new-password">')
+      +field("Repita o PIN",'<input id="adm-pin2" type="password" inputmode="numeric" pattern="[0-9]{4,6}" required placeholder="••••" autocomplete="new-password">')
+      +'<div class="notice">Guarde esse PIN: ele fica só neste aparelho e não tem recuperação por e-mail. '
+      +'Use um PIN diferente do PIN de entrada, se quiser.</div>'
+      +'<div style="height:14px"></div><button class="btn" style="width:100%">Criar PIN e entrar</button></form></div>';
+  }
+  if(!adminUnlocked()){
+    return '<div class="card"><h3>🛡️ Área do administrador</h3>'
+      +'<div class="sub">Controle local deste aparelho. Informe o PIN de administrador para entrar.</div>'
+      +'<form id="admin-unlock">'
+      +field("PIN do administrador",'<input id="adm-pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" required placeholder="••••" autocomplete="current-password">')
+      +'<div style="height:14px"></div><button class="btn" style="width:100%">Entrar</button></form></div>';
+  }
+  const late=S.boletos.filter(b=>boletoStatus(b)==="atrasado").length;
+  let h='<div class="notice" style="margin:0 0 14px">🛡️ <b>Modo adm local:</b> tudo aqui vale só para <b>este aparelho</b>. '
+    +'Controlar usuários, liberar/bloquear pessoas e assinaturas exige conta online/servidor — próximo passo do projeto, ainda não existe.</div>'
+    +'<div class="section"><h2>Estatísticas deste aparelho</h2><span class="spacer"></span>'
+    +'<button class="btn ghost small" data-act="admin-lock">Bloquear adm</button></div>'
+    +'<div class="grid">'
+    +statCard("Lançamentos — Minhas Finanças",String(entries("pessoal").length),"")
+    +statCard("Lançamentos — Meu Negócio",String(entries("negocio").length),"")
+    +statCard("Cartões cadastrados",String(S.cards.length),"")
+    +statCard("Dívidas cadastradas",String(S.debts.length),"")
+    +statCard("Boletos",S.boletos.length+" ("+late+" atrasado"+(late===1?"":"s")+")",late?"neg":"")
+    +statCard("Clientes / fornecedores",S.clients.length+" / "+S.suppliers.length,"")
+    +statCard("MEI configurado",meiConfigured()?"Sim":"Não","")
+    +statCard("Avaliações neste aparelho",S.reviews.length?(S.reviews.length+" · média "+reviewsAvg().toFixed(1).replace(".",",")+" ★"):"0","")
+    +'</div>'
+    +'<div class="section"><h2>Funções</h2></div><div class="card">'
+    +'<label class="check" style="margin-top:0"><input type="checkbox" id="adm-show-mei"'+(S.settings.showMei?" checked":"")+'> Mostrar a área MEI em Meu Negócio</label>'
+    +'<label class="check"><input type="checkbox" id="adm-feedback-invite"'+(!S.feedbackDismissed?" checked":"")+'> Mostrar o convite para avaliar o app</label>'
+    +field("Tema padrão",'<select id="adm-theme"><option value="dark"'+(S.theme==="dark"?" selected":"")+'>Escuro</option><option value="light"'+(S.theme==="light"?" selected":"")+'>Claro</option></select>')
+    +'</div>'
+    +'<div class="section"><h2>Avaliações salvas neste aparelho</h2>'
+    +(S.reviews.length?'<span class="badge">média '+reviewsAvg().toFixed(1).replace(".",",")+' ★</span>':"")+'</div>'
+    +(S.reviews.length?'<div class="list">'+S.reviews.map(r=>reviewItem(r,true)).join("")+'</div>'
+      :'<div class="empty">Nenhuma avaliação salva neste aparelho ainda.<div style="margin-top:6px">Avaliações feitas em outros celulares ficam naqueles aparelhos — receber todas juntas exige servidor/conta online.</div></div>')
+    +'<div class="section"><h2>Backup e dados</h2></div><div class="card">'
+    +'<div class="row"><button class="btn" data-act="export-data">Exportar backup</button>'
+    +'<button class="btn ghost" data-act="backup">Importar backup</button></div>'
+    +'<div class="notice">O backup inclui os dados deste aparelho (lançamentos, cadastros e avaliações). Guarde o arquivo com cuidado.</div>'
+    +'<div class="row" style="margin-top:14px"><button class="btn danger" data-act="admin-clear">Limpar dados de teste…</button></div>'
+    +'</div>'
+    +'<div class="section"><h2>Trocar o PIN do administrador</h2></div><div class="card">'
+    +'<form id="admin-change-pin">'
+    +field("PIN atual",'<input id="adm-pin-cur" type="password" inputmode="numeric" pattern="[0-9]{4,6}" required placeholder="••••" autocomplete="current-password">')
+    +field("Novo PIN (4 a 6 números)",'<input id="adm-pin-new" type="password" inputmode="numeric" pattern="[0-9]{4,6}" required placeholder="••••" autocomplete="new-password">')
+    +'<div style="height:14px"></div><button class="btn navy">Trocar PIN</button></form></div>';
+  return h;
+}
+function adminClearModal(){
+  openModal('<h2>Limpar dados de teste</h2>'
+  +'<div class="sub">Apaga os <b>dados financeiros deste aparelho</b>: lançamentos das duas áreas, cartões e compras, '
+  +'dívidas, boletos, clientes, fornecedores e o acompanhamento do MEI. <b>Não dá pra desfazer.</b></div>'
+  +'<div class="actions"><button class="btn ghost" data-act="export-data">Exportar backup antes</button></div>'
+  +'<label class="check"><input type="checkbox" id="clr-reviews"> Apagar também as avaliações salvas</label>'
+  +'<label class="check"><input type="checkbox" id="clr-login"> Apagar também o login local (nome, e-mail e PIN de entrada)</label>'
+  +'<label class="check"><input type="checkbox" id="clr-admin"> Apagar também o PIN do administrador</label>'
+  +'<div class="notice">Sem marcar nada acima, o login, o PIN do adm e as avaliações continuam salvos.</div>'
+  +field('Para confirmar, digite LIMPAR','<input id="clr-confirm" autocomplete="off" autocapitalize="characters" placeholder="LIMPAR">')
+  +'<div class="actions"><button class="btn ghost" data-act="close-modal">Cancelar</button>'
+  +'<button class="btn danger-solid" id="clr-btn" data-act="admin-clear-confirm" disabled>Limpar dados</button></div>');
+  bindModalActions();
+  const inp=$("#clr-confirm"),btn=$("#clr-btn");
+  inp.oninput=()=>{btn.disabled=inp.value.trim().toUpperCase()!=="LIMPAR"};
+  setTimeout(()=>inp.focus(),50);
 }
 /* ---------- ações ---------- */
 function bindModalActions(){
@@ -968,6 +1159,28 @@ function bindCommon(){
   const bs=$("#bf-status");if(bs)bs.onchange=()=>{boletoFilter.status=bs.value;render()};
   const bo=$("#bf-sort");if(bo)bo.onchange=()=>{boletoFilter.sort=bo.value;render()};
   const bl=$("#bf-late");if(bl)bl.onchange=()=>{boletoFilter.onlyLate=bl.checked;render()};
+  const rf=$("#review-form");if(rf)rf.onsubmit=ev=>{ev.preventDefault();
+    if(!reviewStars){toast("Toque nas estrelas para dar a nota.");return}
+    saveReview(reviewStars,$("#rv-comment").value,$("#rv-name").value);
+    reviewStars=0;render();toast("Avaliação salva neste aparelho. Obrigado!");};
+  const as=$("#admin-setup");if(as)as.onsubmit=ev=>{ev.preventDefault();
+    const p1=$("#adm-pin").value.trim(),p2=$("#adm-pin2").value.trim();
+    if(!/^\d{4,6}$/.test(p1)){toast("O PIN precisa ter de 4 a 6 números.");return}
+    if(p1!==p2){toast("Os PINs não conferem. Tente de novo.");return}
+    adminSetPin(p1);sessionStorage.setItem(ADMIN_SESSION,"1");render();
+    toast("PIN do administrador criado.");};
+  const au=$("#admin-unlock");if(au)au.onsubmit=ev=>{ev.preventDefault();
+    if(!adminPinOk($("#adm-pin").value.trim())){toast("PIN do administrador incorreto.");return}
+    sessionStorage.setItem(ADMIN_SESSION,"1");render();toast("Bem-vindo ao modo adm local.");};
+  const ac=$("#admin-change-pin");if(ac)ac.onsubmit=ev=>{ev.preventDefault();
+    if(!adminPinOk($("#adm-pin-cur").value.trim())){toast("PIN atual incorreto.");return}
+    const np=$("#adm-pin-new").value.trim();
+    if(!/^\d{4,6}$/.test(np)){toast("O novo PIN precisa ter de 4 a 6 números.");return}
+    adminSetPin(np);render();toast("PIN do administrador trocado.");};
+  const sm=$("#adm-show-mei");if(sm)sm.onchange=()=>{S.settings.showMei=sm.checked;save();render();
+    toast(sm.checked?"Área MEI visível em Meu Negócio.":"Área MEI oculta.");};
+  const fi=$("#adm-feedback-invite");if(fi)fi.onchange=()=>{S.feedbackDismissed=!fi.checked;save();render()};
+  const th=$("#adm-theme");if(th)th.onchange=()=>{S.theme=th.value;save();render()};
 }
 function handleAction(el){
   const act=el.dataset.act,id=el.dataset.id;
@@ -981,7 +1194,7 @@ function handleAction(el){
   else if(act==="set-area")openArea(el.dataset.v);
   else if(act==="toggle-area")openArea(S.area==="negocio"?"pessoal":"negocio");
   else if(act==="theme"){S.theme=S.theme==="dark"?"light":"dark";save();render()}
-  else if(act==="logout"){sessionStorage.removeItem(SESSION);stack=[{name:"home"}];syncHash(true);render()}
+  else if(act==="logout"){sessionStorage.removeItem(SESSION);sessionStorage.removeItem(ADMIN_SESSION);stack=[{name:"home"}];syncHash(true);render()}
   else if(act==="toggle-evo")openPage("evolucao");
   else if(act==="close-modal"||act==="close-modal-bg"){if(act==="close-modal"||el.classList.contains("modal-bg"))closeModal()}
   else if(act==="new-entry")entryForm(null,el.dataset.type);
@@ -1019,6 +1232,33 @@ function handleAction(el){
   else if(act==="new-category")categoryModal();
   else if(act==="del-category"){S.categories=S.categories.filter(c=>c!==el.dataset.v);if(!S.categories.length)S.categories=["Outros"];save();categoryModal()}
   else if(act==="backup")backupModal();
+  else if(act==="feedback-dismiss"){S.feedbackDismissed=true;save();render()}
+  else if(act==="review-star"){reviewStars=parseInt(el.dataset.v)||0;render()}
+  else if(act==="review-new"){lastReviewId=null;reviewStars=0;render()}
+  else if(act==="review-copy"){
+    const r=S.reviews.find(x=>x.id===id);if(!r)return;
+    const txt=reviewText(r);
+    const done=()=>toast("Avaliação copiada. Cole onde quiser compartilhar.");
+    if(navigator.clipboard&&navigator.clipboard.writeText)
+      navigator.clipboard.writeText(txt).then(done).catch(()=>toast("Não foi possível copiar automaticamente."));
+    else{
+      const ta=document.createElement("textarea");ta.value=txt;document.body.appendChild(ta);
+      ta.select();try{document.execCommand("copy");done()}catch(e){toast("Não foi possível copiar automaticamente.")}
+      ta.remove();
+    }
+  }
+  else if(act==="admin-lock"){sessionStorage.removeItem(ADMIN_SESSION);render();toast("Modo adm bloqueado.")}
+  else if(act==="admin-del-review"){if(confirm("Excluir esta avaliação deste aparelho?")){
+    S.reviews=S.reviews.filter(r=>r.id!==id);if(lastReviewId===id)lastReviewId=null;save();render();toast("Avaliação excluída.")}}
+  else if(act==="admin-clear")adminClearModal();
+  else if(act==="admin-clear-confirm"){
+    const inp=$("#clr-confirm");
+    if(!inp||inp.value.trim().toUpperCase()!=="LIMPAR")return;
+    const opts={reviews:$("#clr-reviews").checked,login:$("#clr-login").checked,adminPin:$("#clr-admin").checked};
+    clearTestData(opts);closeModal();lastReviewId=null;reviewStars=0;
+    if(opts.login){sessionStorage.removeItem(SESSION);stack=[{name:"home"}];syncHash(true)}
+    render();toast("Dados de teste limpos deste aparelho.");
+  }
   else if(act==="export-data"){
     const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
     const a=document.createElement("a");a.href=URL.createObjectURL(blob);
