@@ -122,9 +122,14 @@ no computador, direto pelo navegador.
   online (próximo passo).
 
 ### Área do administrador (modo adm local)
-- Acesso discreto na tela inicial (**Área do administrador**), protegido por
-  um **PIN próprio** criado na primeira vez e guardado só neste aparelho
+- Acesso discreto na tela inicial (**Área do administrador**), **restrito ao
+  criador**: para ativar o adm em um aparelho é preciso o **código de
+  ativação** que só o criador conhece (no código-fonte fica apenas o hash
+  SHA-256 dele, nunca o código em texto puro). Sem o código, não dá para
+  criar PIN nem entrar — tentativas erradas geram espera crescente. Depois
+  de ativado, o acesso é por um **PIN próprio** guardado só neste aparelho
   (hash local; sem recuperação por e-mail). Sair do app bloqueia o adm.
+  Quem já tinha PIN criado continua entrando normalmente.
 - Dentro: **estatísticas do aparelho** (lançamentos por área, cartões,
   dívidas, boletos, clientes/fornecedores, MEI configurado ou não,
   avaliações e média), **avaliações salvas** (com excluir), ligar/desligar
